@@ -31,7 +31,10 @@ app.get('/healthz', async (_req, res) => {
 });
 
 app.use('/api', express.json({ limit: '1mb' }), loadUser, (req, res, next) => {
-  // jednoduchá ochrana proti CSRF: zápisové požadavky musí být JSON
+  // jednoduchá ochrana proti CSRF: zápisové požadavky musí být JSON.
+  // DELETE bez těla je v pořádku – cross-site formulář DELETE poslat neumí a fetch vyžaduje preflight.
+  const noBody = !req.headers['transfer-encoding'] && (req.headers['content-length'] === undefined || req.headers['content-length'] === '0');
+  if (req.method === 'DELETE' && noBody) return next();
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.is('application/json') && req.path !== '/logout') {
     return res.status(415).json({ error: 'Očekáván JSON' });
   }
@@ -47,13 +50,19 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Chyba serveru' });
 });
 
-const PORT = Number(process.env.PORT) || 3000;
-
-(async () => {
+async function start(port = Number(process.env.PORT) || 3000) {
   await migrate();
   await seedAdmin();
-  app.listen(PORT, () => console.log(`LAMIDE Směny běží na http://localhost:${PORT}`));
-})().catch((e) => {
-  console.error('Start selhal:', e);
-  process.exit(1);
-});
+  return new Promise((resolve) => {
+    const server = app.listen(port, () => { console.log(`LAMIDE Směny běží na http://localhost:${server.address().port}`); resolve(server); });
+  });
+}
+
+module.exports = { app, start };
+
+if (require.main === module) {
+  start().catch((e) => {
+    console.error('Start selhal:', e);
+    process.exit(1);
+  });
+}

@@ -168,3 +168,78 @@ for (const [seed, couriers, days] of [[1, 20, 28], [2, 35, 30], [3, 50, 31], [4,
     assert.ok(ms < 5000, `příliš pomalé: ${ms} ms`);
   });
 }
+
+/* ---------- férovost: malé cíle nesmí prohrávat remízy ani strádat ---------- */
+
+// optimum max-min poměru: největší λ, pro které jde každému dát ceil(λ·cíl) současně
+function optMaxMin(input) {
+  const typeById = new Map(input.types.map(t => [t.id, t]));
+  const byC = new Map();
+  for (const p of input.prefs) { if (!byC.has(p.courierId)) byC.set(p.courierId, []); byC.get(p.courierId).push(p); }
+  const tg = new Map([...byC].map(([c, ps]) => [c, targetFor(ps.length, input.desired[c])]));
+  const feasible = (lam) => {
+    const lim = {}; let need = 0;
+    for (const [c, t] of tg) { lim[c] = Math.ceil(lam * t - 1e-9); need += lim[c]; }
+    const sub = { ...input, desired: lim };
+    // pokrytí s cílem = požadované minimum; feasible ⇔ všechna minima splněna najednou
+    return maxCoverage({ ...sub, prefs: input.prefs.filter(p => lim[p.courierId] > 0) }) === need;
+  };
+  const cands = [...new Set([0, ...[...tg.values()].flatMap(t => Array.from({ length: t + 1 }, (_, a) => (t ? a / t : 0)))])].sort((a, b) => a - b);
+  let lo = 0, hi = cands.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (feasible(cands[mid])) lo = mid; else hi = mid - 1; }
+  return cands[lo];
+}
+function ratios(input, res) {
+  const sel = {}; for (const p of input.prefs) sel[p.courierId] = (sel[p.courierId] || 0) + 1;
+  const got = {}; for (const a of res.assignments) got[a.courierId] = (got[a.courierId] || 0) + 1;
+  const out = {};
+  for (const c of Object.keys(sel)) { const t = targetFor(sel[c], input.desired[c]); if (t > 0) out[c] = (got[c] || 0) / t; }
+  return out;
+}
+
+test('regrese: Jan (cíl 4) neprohraje sporný slot s Karlem (cíl 25)', () => {
+  // Karel chce dny 1–25, Jan dny 1–4; dny 1–3 mají 2 místa, den 4 jen 1 → sporný slot
+  const prefs = []; const caps = {};
+  for (let d = 1; d <= 25; d++) { prefs.push({ courierId: 2, day: d, typeId: T4.id }); caps[d] = { [T4.id]: d <= 3 ? 2 : 1 }; }
+  for (let d = 1; d <= 4; d++) prefs.push({ courierId: 1, day: d, typeId: T4.id });
+  const input = { types: [T4], caps, prefs, desired: {} };
+  const res = reorganize(input);
+  checkInvariants(input, res);
+  const r = ratios(input, res);
+  assert.equal(r[1], 1, 'Jan má dostat 4/4');
+  assert.equal(r[2], 24 / 25, 'Karel 24/25');
+});
+
+test('při stejném poměru má přednost menší cíl', () => {
+  // kurýr 1: cíl 1, kurýr 2: cíl 3 (dny 2,3 má jisté) → sporný den 1 → oba by měli poměr ≥ 2/3, menší cíl vyhraje
+  const prefs = [{ courierId: 1, day: 1, typeId: T4.id }, { courierId: 2, day: 1, typeId: T4.id }, { courierId: 2, day: 2, typeId: T4.id }, { courierId: 2, day: 3, typeId: T4.id }];
+  const caps = { 1: { [T4.id]: 1 }, 2: { [T4.id]: 1 }, 3: { [T4.id]: 1 } };
+  const input = { types: [T4], caps, prefs, desired: {} };
+  const r = ratios(input, reorganize(input));
+  assert.equal(r[1], 1);
+  assert.equal(r[2], 2 / 3);
+});
+
+test('silný převis: kurýři s cílem 1–2 nestrádají, min. poměr je max-min optimální', () => {
+  const r = rng(99);
+  let positive = 0;
+  for (let run = 0; run < 6; run++) {
+    const days = 31; const types = [T2, T3, T4];
+    const caps = {}; for (let d = 1; d <= days; d++) { caps[d] = {}; for (const t of types) { const c = Math.floor(r() * 3); if (c) caps[d][t.id] = c; } }
+    const prefs = []; const desired = {};
+    for (let c = 1; c <= 60; c++) {
+      const n = [1, 2, 4, 12, 25][c % 5];
+      const days_ = new Set(); while (days_.size < n) days_.add(1 + Math.floor(r() * days));
+      for (const d of days_) { const t = types[Math.floor(r() * types.length)]; if (caps[d][t.id]) prefs.push({ courierId: c, day: d, typeId: t.id }); }
+    }
+    const input = { types, caps, prefs, desired };
+    const res = reorganize(input);
+    checkInvariants(input, res);
+    const rs = ratios(input, res);
+    const min = Math.min(...Object.values(rs));
+    const opt = optMaxMin(input);
+    assert.equal(min, opt, `run ${run}: min poměr ${min} není max-min optimum ${opt}`);
+    if (opt > 0) positive++;
+  }
+  assert.ok(positive >= 4, 'test má pokrývat hlavně případy, kde nikdo nemusí dostat 0');
+});

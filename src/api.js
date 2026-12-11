@@ -12,36 +12,56 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
 /* ---------------- Přihlášení ---------------- */
-const attempts = new Map(); // ip -> { n, reset }
-function throttled(ip) {
-  const a = attempts.get(ip);
-  return a && a.reset > Date.now() && a.n >= 10;
+// Omezení pokusů: hlavní limit je na dvojici IP + účet (jméno kurýra / uživatelské jméno admina),
+// takže kurýři za společnou IP (sklad, mobilní operátor) se navzájem neblokují. Úspěšné přihlášení
+// limit účtu vynuluje. Globální limit na IP je jen pojistka proti plošnému zkoušení.
+const WINDOW_MS = 15 * 60 * 1000;
+const ACCOUNT_LIMIT = 10;
+const IP_LIMIT = 100;
+const attempts = new Map(); // klíč -> { n, reset }
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+function over(key, limit) {
+  const a = attempts.get(key);
+  return !!a && a.reset > Date.now() && a.n >= limit;
 }
-function fail(ip) {
-  const a = attempts.get(ip);
-  if (!a || a.reset < Date.now()) attempts.set(ip, { n: 1, reset: Date.now() + 15 * 60 * 1000 });
+function bump(key) {
+  const now = Date.now();
+  const a = attempts.get(key);
+  if (!a || a.reset <= now) attempts.set(key, { n: 1, reset: now + WINDOW_MS });
   else a.n++;
 }
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+function loginKeys(req) {
+  const ip = req.ip;
+  const b = req.body || {};
+  const account = b.type === 'admin' ? `a:${norm(b.username)}` : `c:${norm(b.name)}`;
+  return { ipKey: `ip:${ip}`, accKey: `acc:${ip}:${account}` };
+}
+function throttled(keys) { return over(keys.ipKey, IP_LIMIT) || over(keys.accKey, ACCOUNT_LIMIT); }
+function fail(keys) { bump(keys.ipKey); bump(keys.accKey); }
+function succeed(keys) { attempts.delete(keys.accKey); }
+// úklid prošlých záznamů, ať mapa neroste donekonečna
+setInterval(() => { const now = Date.now(); for (const [k, a] of attempts) if (a.reset <= now) attempts.delete(k); }, WINDOW_MS).unref();
 
 router.post('/login', wrap(async (req, res) => {
-  const ip = req.ip;
-  if (throttled(ip)) return bad(res, 'Příliš mnoho pokusů. Zkuste to za chvíli.', 429);
+  const keys = loginKeys(req);
+  if (throttled(keys)) return bad(res, 'Příliš mnoho pokusů. Zkuste to za chvíli.', 429);
   const { type } = req.body || {};
   if (type === 'admin') {
     const { username, password } = req.body;
     const { rows } = await pool.query('SELECT * FROM admins WHERE lower(username) = lower($1)', [String(username || '').trim()]);
     const a = rows[0];
-    if (!a || !(await bcrypt.compare(String(password || ''), a.password_hash))) { fail(ip); return bad(res, 'Nesprávné jméno nebo heslo', 401); }
+    if (!a || !(await bcrypt.compare(String(password || ''), a.password_hash))) { fail(keys); return bad(res, 'Nesprávné jméno nebo heslo', 401); }
+    succeed(keys);
     setSession(req, res, { role: 'admin', id: a.id, hv: hashTag(a.password_hash) });
     return res.json({ user: { role: 'admin', id: a.id, name: a.username } });
   }
   if (type === 'courier') {
     const code = String(req.body.code || '').trim();
-    if (!/^\d{5}$/.test(code)) { fail(ip); return bad(res, 'ID musí mít 5 číslic', 401); }
+    if (!/^\d{5}$/.test(code)) { fail(keys); return bad(res, 'ID musí mít 5 číslic', 401); }
     const { rows } = await pool.query('SELECT * FROM couriers WHERE code = $1 AND active', [code]);
     const c = rows[0];
-    if (!c || norm(c.name) !== norm(req.body.name)) { fail(ip); return bad(res, 'Nesprávné jméno nebo ID', 401); }
+    if (!c || norm(c.name) !== norm(req.body.name)) { fail(keys); return bad(res, 'Nesprávné jméno nebo ID', 401); }
+    succeed(keys);
     setSession(req, res, { role: 'courier', id: c.id });
     return res.json({ user: { role: 'courier', id: c.id, name: c.name, code: c.code } });
   }
@@ -67,7 +87,10 @@ async function loadMonth(ym) {
                 WHERE p.month = $1 AND c.active ORDER BY p.day, p.courier_id`, [ym]),
     pool.query('SELECT d.courier_id, d.count FROM desired d JOIN couriers c ON c.id = d.courier_id WHERE d.month = $1 AND c.active', [ym]),
     pool.query('SELECT * FROM reorg_runs WHERE month = $1', [ym]),
-    pool.query('SELECT day, courier_id, shift_type_id, manual FROM assignments WHERE month = $1 ORDER BY day, courier_id', [ym]),
+    // deaktivovaný kurýr je vyřazen všude stejně (preference, kýžený počet i přidělení → statistiky,
+    // pokrytí, graf, rozpis); data se nemažou, po opětovné aktivaci se vrátí
+    pool.query(`SELECT a.day, a.courier_id, a.shift_type_id, a.manual FROM assignments a JOIN couriers c ON c.id = a.courier_id
+                WHERE a.month = $1 AND c.active ORDER BY a.day, a.courier_id`, [ym]),
     getSetting('override_months', []),
   ]);
   const capMap = {};
@@ -338,8 +361,9 @@ admin.put('/assignments/:ym', wrap(async (req, res) => {
   if (!run) return bad(res, 'Nejdřív spusťte reorganizaci');
   const day = Number(req.body?.day), cid = Number(req.body?.courierId);
   if (!Number.isInteger(day) || day < 1 || day > T.daysInMonth(ym)) return bad(res, 'Neplatný den');
-  const courier = (await pool.query('SELECT id FROM couriers WHERE id = $1', [cid])).rows[0];
+  const courier = (await pool.query('SELECT id, active FROM couriers WHERE id = $1', [cid])).rows[0];
   if (!courier) return bad(res, 'Kurýr nenalezen', 404);
+  if (!courier.active && req.body.shiftTypeId != null && req.body.shiftTypeId !== '') return bad(res, 'Kurýr je deaktivovaný');
   const tid = req.body.shiftTypeId;
   if (tid === null || tid === undefined || tid === '') {
     await pool.query('DELETE FROM assignments WHERE month = $1 AND day = $2 AND courier_id = $3', [ym, day, cid]);

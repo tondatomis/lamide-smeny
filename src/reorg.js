@@ -12,7 +12,9 @@
  *
  * Postup:
  *   1. Min-cost max-flow přes celý měsíc (successive shortest paths, Dijkstra s potenciály):
- *        S → kurýr          j-tá hrana kap. 1, cena FAIR*j/target (konvexní → férový poměr)
+ *        S → kurýr          j-tá hrana kap. 1, cena fairCost(j, target) – rostoucí v poměru
+ *                           (j-1)/target, tj. v poměru kurýra PŘED přidělením j-té směny
+ *                           (viz fairCost níže; konvexní → férový poměr, menší cíle nestrádají)
  *        kurýr → (kurýr,den) kap. 1
  *        (kurýr,den) → slot(den,typ) pro typy s K ≤ K preference, cena = penalizace změny
  *        slot → T           kap. = garance
@@ -23,7 +25,8 @@
  * Vše je deterministické (vstupy se řadí podle id).
  */
 
-const FAIR = 1e8;          // škála férovosti – dominuje penalizacím
+const FAIR = 1e11;         // škála férovosti – dominuje penalizacím (min. rozdíl dvou poměrů ≈ 3e6)
+const FAIR_TIE = 1e5;      // tie-break při shodném poměru: přednost kurýr s menším cílem
 const DOWNGRADE_BASE = 1000; // každý downgrade (méně kol)
 const DOWNGRADE_STEP = 200;  // za každé další K navíc
 const SAME_K_CHANGE = 300;   // stejné K, jiný čas nástupu
@@ -37,6 +40,25 @@ function penalty(pref, got) {
 
 function allowed(pref, got) {
   return got.k <= pref.k; // nikdy neupgradovat
+}
+
+/**
+ * Cena j-té směny kurýra s cílem `target`.
+ *
+ * Primárně x² pro x = (j-1)/target (poměr před přidělením). Tím je mezní cena kurýra
+ * s nižším poměrem vždy nižší: jednotka se přesune od A k B právě když
+ * a_B/t_B < (a_A-1)/t_A, což je přesně podmínka, kdy přesun zvýší minimum poměrů
+ * (max-min férovost). Pouhé j/target dávalo všem poslední směnu za stejnou cenu,
+ * takže kurýr s malým cílem prohrával remízy (3/4 vs 25/25).
+ * Čtverec (ostře konvexní) navíc u výměn přes více kurýrů upřednostní vyrovnání.
+ * Sekundárně (při stejném poměru) má přednost menší cíl – po přidělení je jeho poměr
+ * vyšší, což odpovídá leximin pořadí. Rozdíl dvou různých poměrů (jmenovatel ≤ 31)
+ * je v primární složce ≥ ~3e6 ≫ FAIR_TIE ≫ penalizace downgradu.
+ * Ceny jsou celá čísla; součty (≤ ~1e15) jsou ve Float64 přesné.
+ */
+function fairCost(j, target) {
+  const x = (j - 1) / target;
+  return Math.round(FAIR * x * x) + Math.round(FAIR_TIE * (1 - 1 / target));
 }
 
 /* ---------------- Min-cost flow (SSP + Dijkstra s potenciály) ---------------- */
@@ -168,7 +190,7 @@ function reorganize(input) {
   for (const s of slotList) g.addEdge(s.node, T, s.cap, 0);
   for (const { cid, prefs, target } of plan) {
     const cn = nid++; courierNode.set(cid, cn);
-    for (let j = 1; j <= target; j++) g.addEdge(S, cn, 1, Math.round(FAIR * j / target));
+    for (let j = 1; j <= target; j++) g.addEdge(S, cn, 1, fairCost(j, target));
     const pdays = [...prefs.keys()].sort((a, b) => a - b);
     for (const d of pdays) {
       const cd = nid++;
@@ -282,4 +304,4 @@ function computeStats(input, assignments) {
   };
 }
 
-module.exports = { reorganize, computeStats, penalty, allowed, MinCostFlow, targetFor };
+module.exports = { reorganize, fairCost, computeStats, penalty, allowed, MinCostFlow, targetFor };

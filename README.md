@@ -29,7 +29,8 @@ a pokud v databázi ještě není žádný admin, vytvoří se z `ADMIN_USERNAME
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | výchozí admin (jen při prvním startu) |
 | `PORT` | port serveru (výchozí 3000) |
 
-Testy reorganizačního algoritmu: `npm test`.
+Testy: `npm test` (reorganizační algoritmus). Integrační testy API běží navíc s
+`TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/smeny_test npm test` (databázi promažou).
 
 ## První kroky
 
@@ -68,8 +69,9 @@ slot(den, typ) → T            kapacita = garance
 ```
 
 Successive shortest paths (Dijkstra s potenciály) najde maximální tok (= maximální pokrytí
-garancí) s minimální cenou. Konvexní ceny na hranách S→kurýr vyrovnávají poměr
-přidělené/cíl mezi kurýry; penalizace downgradů jsou řádově menší (férovost má přednost)
+garancí) s minimální cenou. Cena j-té směny kurýra roste s kvadrátem jeho poměru
+(j−1)/cíl před přidělením, takže sporné místo vždy dostane kurýr s nižším poměrem
+(max-min férovost), při shodě kurýr s menším cílem; penalizace downgradů jsou řádově menší (férovost má přednost)
 a preferují menší skok v K a podobný čas nástupu. Nakonec lokální výměny v rámci dne
 vyrovnají počty downgradů mezi kurýry. Výsledek je deterministický; 100 kurýrů × 31 dní
 se spočítá za zlomek sekundy.

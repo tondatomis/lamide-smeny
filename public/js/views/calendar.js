@@ -476,6 +476,16 @@ export async function renderCalendar(view, state) {
         const ok = await confirmDialog({ title: 'Upgrade směny', text: `Kurýr chtěl ${esc(prefT.label)}. Opravdu přidělit vyšší počet kol?`, ok: 'Přidělit' });
         if (!ok) return;
       }
+      const cap = (data.caps[day] || {})[tid] || 0;
+      const have = (assignedByDay()[day] || {})[tid]?.length || 0;
+      if (have + 1 > cap) {
+        const ok = await confirmDialog({
+          title: 'Překročit garanci?',
+          text: `Směna ${esc(tmap.get(tid).label)} je už plně obsazená (${have} / ${cap}). Po přidání bude obsazenost ${have + 1} / ${cap}, tedy nad garanci.`,
+          ok: 'Přesto přidat', danger: true,
+        });
+        if (!ok) return;
+      }
       try {
         data = await api(`/admin/assignments/${data.month}`, { method: 'PUT', body: { day, courierId: cid, shiftTypeId: tid } });
         draw(); refresh(); toast('Kurýr přidán ke směně', 'success', 1600);

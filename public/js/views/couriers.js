@@ -1,5 +1,5 @@
 import { icon } from '../icons.js';
-import { api, esc, toast, sheet, confirmDialog } from '../ui.js';
+import { api, esc, toast, sheet, confirmDialog, normText } from '../ui.js';
 
 export async function renderCouriers(view) {
   let couriers = (await api('/admin/couriers')).couriers;
@@ -8,8 +8,8 @@ export async function renderCouriers(view) {
   const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 
   function listHtml() {
-    const q = filter.trim().toLowerCase();
-    const rows = couriers.filter(c => !q || c.name.toLowerCase().includes(q) || c.code.includes(q));
+    const q = normText(filter);
+    const rows = couriers.filter(c => !q || normText(c.name).includes(q) || c.code.includes(q));
     if (!couriers.length) return `<div class="empty-sm">${icon('users', 32)}<p>Zatím žádní kurýři. Přidejte prvního výše.</p></div>`;
     if (!rows.length) return `<p class="muted center pad">Nic nenalezeno.</p>`;
     return `<ul class="list">${rows.map(c => `
@@ -58,7 +58,7 @@ export async function renderCouriers(view) {
       try {
         const r = await api(`/admin/couriers/${c.id}`, { method: 'PATCH', body: { active: !c.active } });
         Object.assign(c, r.courier);
-        toast(c.active ? 'Kurýr aktivován' : 'Kurýr deaktivován', 'success');
+        toast(c.active ? 'Kurýr aktivován' : 'Kurýr deaktivován – jeho volby a směny se do přehledů nepočítají', 'success');
         draw();
       } catch (e) { toast(e.message, 'error'); }
     }));

@@ -54,38 +54,13 @@ export async function renderCalendar(view, state) {
 
   /* ---------- kurýr: kýžený počet ---------- */
   function courierPanel() {
-    const selected = Object.keys(data.mine).length;
-    const value = data.desired ?? selected;
     const open = data.status.state === 'open';
-    const edit = canEdit();
     const capsAny = Object.keys(data.caps).length > 0;
-    const assignedN = Object.keys(data.assigned || {}).length;
-    // mimo otevřené okno bez vlastních voleb nemá karta co ukázat
-    const showCard = open || selected > 0 || assignedN > 0;
     let notice = '';
     if (!capsAny) notice = `<div class="notice">${icon('info', 18)}<span>Směny pro tento měsíc zatím nebyly vypsány.</span></div>`;
     else if (data.published && open) notice = `<div class="notice">${icon('lock', 18)}<span>Rozpis je zveřejněn – volba je uzavřena.</span></div>`;
     else if (!open) notice = `<div class="notice">${icon('lock', 18)}<span>${data.status.state === 'notyet' ? `Výběr bude možný od ${fmtDate(data.status.opensOn)}.` : 'Výběr pro tento měsíc je uzavřený – zobrazení je jen ke čtení.'}</span></div>`;
     return `
-      ${showCard ? `
-      <section class="card desired-card">
-        <div class="desired-stats">
-          <div class="stat-mini"><span class="stat-num">${selected}</span><span class="stat-lbl">${plural(selected, 'navolená směna', 'navolené směny', 'navolených směn')}</span></div>
-          ${data.published ? `<div class="stat-mini"><span class="stat-num accent">${assignedN}</span><span class="stat-lbl">${plural(assignedN, 'přidělená', 'přidělené', 'přidělených')}</span></div>` : ''}
-        </div>
-        <div class="desired-ctl">
-          <div class="desired-label">
-            <span class="lbl-strong">Kolik směn chci reálně odjet</span>
-            <span class="muted small">${data.desired === null ? 'Výchozí = počet navolených' : value > selected ? `Více než navoleno – počítá se max. ${selected}` : 'Vlastní počet'}</span>
-          </div>
-          <div class="stepper" role="group" aria-label="Kolik směn chci reálně odjet">
-            <button class="icon-btn" data-step="-1" aria-label="Ubrat" ${!edit || value <= 0 ? 'disabled' : ''}>${icon('minus', 18)}</button>
-            <output aria-live="polite">${value}</output>
-            <button class="icon-btn" data-step="1" aria-label="Přidat" ${!edit || value >= 31 ? 'disabled' : ''}>${icon('plus', 18)}</button>
-          </div>
-          ${data.desired !== null && edit ? `<button class="link-btn" id="desired-reset">Výchozí</button>` : ''}
-        </div>
-      </section>` : ''}
       ${notice}`;
   }
 

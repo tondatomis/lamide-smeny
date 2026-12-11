@@ -102,7 +102,8 @@ async function loadMonth(ym) {
     types: types.rows.map(typeOut),
     caps: capMap,
     prefs: prefs.rows.map(r => ({ courierId: r.courier_id, day: r.day, typeId: r.shift_type_id })),
-    desired: Object.fromEntries(desired.rows.map(r => [r.courier_id, r.count])),
+    // kýžený počet = vždy počet navolených směn (ruční zadání kurýrem bylo zrušeno)
+    desired: {},
     run: run.rows[0] ? { createdAt: run.rows[0].created_at, published: run.rows[0].published, publishedAt: run.rows[0].published_at } : null,
     assignments: assigns.rows.map(r => ({ courierId: r.courier_id, day: r.day, typeId: r.shift_type_id, manual: r.manual })),
   };

@@ -188,7 +188,7 @@ export async function renderCalendar(view, state) {
         inner = `<span class="cell-chip outline ${kClass(pref.k)}"><b>${pref.k}K</b><i> ${time(pref)}</i></span><span class="cell-time">${time(pref)}</span>`;
         if (data.published) inner += `<span class="cell-note">nepřiděleno</span>`;
       } else if (capT > 0 && canEdit()) {
-        inner = `<span class="cell-free" title="${capT} ${plural(capT, 'místo', 'místa', 'míst')}">${icon('plus', 14)}</span>`;
+        inner = `<span class="cell-free" title="Vybrat směnu">${icon('plus', 14)}</span>`;
       }
       if (!capT && !pref) cls += ' no-shifts';
     } else {
@@ -470,7 +470,7 @@ export async function renderCalendar(view, state) {
       else s.body.innerHTML = adminOrigDayBody(day, tmap);
       const sub = s.el.querySelector('.sheet-sub') || (() => { const p = document.createElement('p'); p.className = 'sheet-sub'; s.el.querySelector('.sheet-head > div').appendChild(p); return p; })();
       const capT = sum(data.caps[day]);
-      let subTxt = capT ? `Garance celkem: ${capT}` : 'Žádné vypsané směny';
+      let subTxt = capT ? (isAdmin ? `Garance celkem: ${capT}` : 'Vyber směnu, kterou chceš jet') : 'Žádné vypsané směny';
       if (isAdmin && capT) {
         // stejné číslo jako v buňce kalendáře: Σ min(obsazeno, garance)
         const row = (isReorg() ? assignedByDay() : prefsByDay())[day] || {};
@@ -502,21 +502,16 @@ export async function renderCalendar(view, state) {
     }
     if (!tids.length) return html + `<div class="empty-sm">${icon('calendar', 28)}<p>Na tento den nejsou vypsané žádné směny.</p></div>`;
     if (!open) html += `<p class="muted small sheet-note lock-note">${icon('lock', 14)} ${data.published ? 'Rozpis je zveřejněn – volba je uzavřena.' : `Volba je ${data.status.state === 'notyet' ? 'zatím neotevřená' : 'uzavřená'} – jen ke čtení.`}</p>`;
-    if (data.published) html += `<details class="day-more"><summary>Obsazenost směn tohoto dne</summary>`;
+    if (data.published) html += `<details class="day-more"><summary>Vypsané směny tohoto dne</summary>`;
     html += `<div class="options" role="radiogroup" aria-label="Preferovaná směna">`;
     for (const t of tids) {
-      const c = caps[t.id] || 0;
-      const n = counts[t.id] || 0;
       const sel = mine === t.id;
-      const over = n - c;
-      const pct = Math.min(100, c ? (n / c) * 100 : 100);
       html += `
         <button class="option ${sel ? 'selected' : ''} ${kClass(t.k)}" role="radio" aria-checked="${sel}" data-pick="${t.id}" ${open ? '' : 'disabled'}>
           <span class="opt-k">${t.k}K</span>
           <span class="opt-main">
             <span class="opt-title">${esc(t.label)}</span>
-            <span class="opt-sub">Zvoleno ${n} / ${c} ${plural(c, 'místo', 'místa', 'míst')}${over > 0 ? ` · <span class="over">převis +${over}</span>` : ''}</span>
-            <span class="opt-bar ${covClass(n, c)}"><span style="width:${pct}%"></span></span>
+            <span class="opt-sub">${t.k} ${plural(t.k, 'kolo', 'kola', 'kol')} · nástup ${esc(t.label.split(" ")[1] || "")}</span>
           </span>
           <span class="opt-radio" aria-hidden="true">${sel ? icon('check', 16) : ''}</span>
         </button>`;

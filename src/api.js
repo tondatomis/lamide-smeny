@@ -114,6 +114,14 @@ function aggregatePrefs(prefs) {
   return agg;
 }
 
+function offeredOnly(caps) {
+  const out = {};
+  for (const [d, row] of Object.entries(caps)) {
+    for (const [t, c] of Object.entries(row)) if (c > 0) (out[d] ||= {})[t] = 1;
+  }
+  return out;
+}
+
 async function monthForCourier(ym, user) {
   const m = await loadMonth(ym);
   const mine = {};
@@ -122,8 +130,9 @@ async function monthForCourier(ym, user) {
   if (m.run?.published) for (const a of m.assignments) if (a.courierId === user.id) myAssigned[a.day] = a.typeId;
   return {
     month: m.month, days: m.days, firstWeekday: m.firstWeekday, status: m.status,
-    types: m.types, caps: m.caps,
-    prefCounts: aggregatePrefs(m.prefs),
+    // kurýr vidí jen, které směny jsou vypsané (1 = vypsaná), ne počty garancí ani obsazenost
+    types: m.types, caps: offeredOnly(m.caps),
+    prefCounts: {},
     mine, desired: m.desired[user.id] ?? null,
     published: !!m.run?.published, assigned: myAssigned,
   };

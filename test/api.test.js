@@ -46,8 +46,9 @@ test.describe('API', { skip }, () => {
     await pool.end();
   });
 
-  async function newCourier(name) {
-    const r = await call('/admin/couriers', { method: 'POST', body: { name }, cookie: adminCookie });
+  let nextCode = 10000;
+  async function newCourier(name, code = String(++nextCode)) {
+    const r = await call('/admin/couriers', { method: 'POST', body: { name, code }, cookie: adminCookie });
     assert.equal(r.status, 201);
     return r.json.courier;
   }
@@ -150,5 +151,70 @@ test.describe('API', { skip }, () => {
     await call(`/admin/reorg/${ym}/publish`, { method: 'POST', body: { published: false }, cookie: adminCookie });
     r = await call('/my/pref', { method: 'PUT', body: { month: ym, day: 2, shiftTypeId: t }, cookie: ck });
     assert.equal(r.status, 200);
+  });
+
+  test('kurýr: ID zadává admin – povinné, 5 číslic, unikátní; lze upravit', async () => {
+    const add = (body) => call('/admin/couriers', { method: 'POST', body, cookie: adminCookie });
+    let r = await add({ name: 'Bez Kódu' });
+    assert.equal(r.status, 400); assert.match(r.json.error, /ID/);
+    for (const code of ['1234', '123456', '12a45', 'abcde', '']) {
+      r = await add({ name: 'Špatný Kód', code });
+      assert.equal(r.status, 400, code);
+    }
+    r = await add({ name: 'První Kurýr', code: '04217' });
+    assert.equal(r.status, 201); assert.equal(r.json.courier.code, '04217');
+    const first = r.json.courier;
+    r = await add({ name: 'Druhý Kurýr', code: '04217' });
+    assert.equal(r.status, 409); assert.match(r.json.error, /04217/);
+    r = await add({ name: 'Druhý Kurýr', code: '04218' });
+    assert.equal(r.status, 201);
+    const second = r.json.courier;
+    // úprava ID a jména se stejnou validací
+    r = await call(`/admin/couriers/${second.id}`, { method: 'PATCH', body: { code: '04217' }, cookie: adminCookie });
+    assert.equal(r.status, 409);
+    r = await call(`/admin/couriers/${second.id}`, { method: 'PATCH', body: { code: '999' }, cookie: adminCookie });
+    assert.equal(r.status, 400);
+    r = await call(`/admin/couriers/${second.id}`, { method: 'PATCH', body: { code: '55501', name: 'Druhý Přejmenovaný' }, cookie: adminCookie });
+    assert.equal(r.status, 200); assert.equal(r.json.courier.code, '55501'); assert.equal(r.json.courier.name, 'Druhý Přejmenovaný');
+    r = await call(`/admin/couriers/${first.id}`, { method: 'PATCH', body: { code: '04217' }, cookie: adminCookie });
+    assert.equal(r.status, 200, 'vlastní ID beze změny je v pořádku');
+    r = await call('/login', { method: 'POST', body: { type: 'courier', name: 'Druhý Přejmenovaný', code: '55501' }, ip: '10.3.3.3' });
+    assert.equal(r.status, 200);
+  });
+
+  test('typ směny: K jen 1–5', async () => {
+    for (const k of [0, 6, 8]) {
+      const r = await call('/admin/shift-types', { method: 'POST', body: { k, startTime: '6:00' }, cookie: adminCookie });
+      assert.equal(r.status, 400, String(k));
+    }
+    const r = await call('/admin/shift-types', { method: 'POST', body: { k: 5, startTime: '6:15' }, cookie: adminCookie });
+    assert.equal(r.status, 201);
+  });
+
+  test('garance: jedno číslo denně pro celý měsíc, smíšená data = nejčastější hodnota', async () => {
+    const ym = '2031-02'; // 28 dní
+    const t1 = (await pool.query("INSERT INTO shift_types (k, start_time) VALUES (2, '05:30') RETURNING id")).rows[0].id;
+    const t2 = (await pool.query("INSERT INTO shift_types (k, start_time) VALUES (3, '07:30') RETURNING id")).rows[0].id;
+    let r = await call(`/admin/caps/${ym}`, { cookie: adminCookie });
+    assert.equal(r.status, 200); assert.equal(r.json.hasCaps, false);
+    r = await call(`/admin/caps/${ym}/generate`, { method: 'POST', body: { daily: { [t1]: 3, [t2]: 0 } }, cookie: adminCookie });
+    assert.equal(r.status, 200);
+    assert.equal(Object.keys(r.json.caps).length, 28);
+    assert.ok(Object.values(r.json.caps).every(row => row[t1] === 3 && !row[t2]));
+    r = await call(`/admin/caps/${ym}`, { cookie: adminCookie });
+    assert.deepEqual(r.json.daily, { [t1]: 3 }); assert.equal(r.json.uniform, true); assert.equal(r.json.hasCaps, true);
+    // prázdný měsíc dostane návrh z posledního uložení
+    r = await call('/admin/caps/2031-04', { cookie: adminCookie });
+    assert.equal(r.json.hasCaps, false); assert.equal(r.json.daily[t1], 3);
+    // starší data po dnech: nejčastější hodnota
+    await pool.query('UPDATE caps SET count = 5 WHERE month = $1 AND shift_type_id = $2 AND day <= 3', [ym, t1]);
+    await pool.query('INSERT INTO caps (month, day, shift_type_id, count) VALUES ($1, 1, $2, 2)', [ym, t2]);
+    r = await call(`/admin/caps/${ym}`, { cookie: adminCookie });
+    assert.equal(r.json.daily[t1], 3); assert.equal(r.json.daily[t2], undefined); assert.equal(r.json.uniform, false);
+    // neplatné hodnoty
+    r = await call(`/admin/caps/${ym}/generate`, { method: 'POST', body: { daily: { [t1]: -1 } }, cookie: adminCookie });
+    assert.equal(r.status, 400);
+    r = await call(`/admin/caps/${ym}/generate`, { method: 'POST', body: { template: {} }, cookie: adminCookie });
+    assert.equal(r.status, 400);
   });
 });

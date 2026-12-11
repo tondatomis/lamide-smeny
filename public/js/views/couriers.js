@@ -20,6 +20,23 @@ function focusMonth(settings) {
   return { ym: open[0] || next, open: open.length > 0 };
 }
 
+/** Kontrola jména a ID (stejná pravidla jako server). Vrací { field, msg } nebo null. */
+function validateCourier({ name, code }, couriers, selfId = null) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  const c = String(code || '').replace(/\s+/g, '');
+  if (n.length < 2) return { field: 'name', msg: 'Zadejte jméno kurýra (alespoň 2 znaky).' };
+  if (!c) return { field: 'code', msg: 'Zadejte 5místné ID kurýra.' };
+  if (!/^\d{5}$/.test(c)) return { field: 'code', msg: 'ID musí mít přesně 5 číslic (např. 04217).' };
+  const dup = couriers.find(x => x.code === c && x.id !== selfId);
+  if (dup) return { field: 'code', msg: `ID ${c} už má kurýr ${dup.name} – zvolte jiné.` };
+  return null;
+}
+const showErr = (form, errEl, e) => {
+  form.querySelectorAll('input').forEach(i => i.classList.toggle('invalid', !!e && i.name === e.field));
+  errEl.textContent = e ? e.msg : '';
+  if (e) form.querySelector(`[name=${e.field}]`)?.focus();
+};
+
 export async function renderCouriers(view) {
   const [list, settings] = await Promise.all([api('/admin/couriers'), api('/admin/settings')]);
   const focus = focusMonth(settings);
@@ -68,11 +85,13 @@ export async function renderCouriers(view) {
           <div><h1>Kurýři</h1><p class="muted">${activeN} aktivních · ${couriers.length} celkem</p></div>
         </div>
         <section class="card section">
-          <form class="inline-form" id="add-form">
-            <label class="field grow"><span>Jméno nového kurýra</span><input name="name" required minlength="2" maxlength="80" placeholder="Jméno a příjmení" autocomplete="off"></label>
+          <div class="section-head"><div><h2>Nový kurýr</h2><p class="muted small">Kurýr se přihlásí svým jménem a 5místným ID.</p></div></div>
+          <form class="inline-form add-courier" id="add-form" novalidate>
+            <label class="field grow"><span>Jméno a příjmení</span><input name="name" required minlength="2" maxlength="80" placeholder="např. Jan Novák" autocomplete="off"></label>
+            <label class="field code-field"><span>ID (5 číslic)</span><input name="code" class="mono" required inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="12345" autocomplete="off"></label>
             <button class="btn btn-primary" type="submit">${icon('plus', 18)}Přidat kurýra</button>
           </form>
-          <p class="muted small">Systém vygeneruje unikátní 5místné ID, kterým se kurýr spolu se jménem přihlásí.</p>
+          <p class="form-error" id="add-err" role="alert"></p>
         </section>
         <section class="card section flush with-menu">
           ${monthData ? `<div class="list-month">${icon('calendar', 16)}<span>Směny pro <b>${esc(monthName.toLowerCase())}</b> · ${esc(monthState)}</span></div>` : ''}
@@ -103,6 +122,7 @@ export async function renderCouriers(view) {
     m.className = 'menu';
     m.setAttribute('role', 'menu');
     m.innerHTML = `
+      <button role="menuitem" data-act="edit">${icon('edit', 18)}Upravit jméno a ID</button>
       <button role="menuitem" data-act="toggle">${icon(c.active ? 'archive' : 'restore', 18)}${c.active ? 'Deaktivovat' : 'Aktivovat'}</button>
       <button role="menuitem" data-act="delete" class="danger">${icon('trash', 18)}Smazat</button>`;
     btn.closest('.list-actions').appendChild(m);
@@ -113,6 +133,7 @@ export async function renderCouriers(view) {
     closeMenu = () => { m.remove(); btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', onDoc, true); document.removeEventListener('keydown', onKey); closeMenu = null; };
     setTimeout(() => document.addEventListener('click', onDoc, true));
     document.addEventListener('keydown', onKey);
+    m.querySelector('[data-act=edit]').addEventListener('click', () => { closeMenu(); openEdit(c); });
     m.querySelector('[data-act=toggle]').addEventListener('click', async () => {
       closeMenu();
       try {
@@ -134,29 +155,53 @@ export async function renderCouriers(view) {
     });
   }
 
-  function bind() {
-    view.querySelector('#add-form').addEventListener('submit', async (e) => {
+  function openEdit(c) {
+    const s = sheet({
+      title: 'Upravit kurýra',
+      body: `<form class="stack" id="edit-form" novalidate>
+          <label class="field"><span>Jméno a příjmení</span><input name="name" value="${esc(c.name)}" required minlength="2" maxlength="80" autocomplete="off"></label>
+          <label class="field"><span>ID (5 číslic)</span><input name="code" class="mono" value="${esc(c.code)}" required inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="off"></label>
+          <p class="muted small">Po změně ID se kurýr přihlásí novým ID.</p>
+          <p class="form-error" id="edit-err" role="alert"></p>
+        </form>`,
+      footer: `<button class="btn btn-secondary" data-close>Zrušit</button><button class="btn btn-primary" type="submit" form="edit-form">${icon('check', 18)}Uložit</button>`,
+    });
+    const form = s.wrap.querySelector('#edit-form'), err = s.wrap.querySelector('#edit-err');
+    setTimeout(() => form.querySelector('[name=name]').focus(), 60);
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const name = new FormData(e.target).get('name');
+      const fd = Object.fromEntries(new FormData(form));
+      const v = validateCourier(fd, couriers, c.id);
+      showErr(form, err, v);
+      if (v) return;
       try {
-        const r = await api('/admin/couriers', { method: 'POST', body: { name } });
+        const r = await api(`/admin/couriers/${c.id}`, { method: 'PATCH', body: { name: fd.name, code: fd.code } });
+        Object.assign(c, r.courier);
+        couriers.sort(bySurname);
+        s.close();
+        toast('Kurýr upraven', 'success');
+        draw();
+      } catch (ex) { showErr(form, err, { field: /ID/.test(ex.message) ? 'code' : 'name', msg: ex.message }); }
+    });
+  }
+
+  function bind() {
+    const form = view.querySelector('#add-form'), err = view.querySelector('#add-err');
+    form.querySelector('[name=code]').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 5); });
+    form.querySelectorAll('input').forEach(i => i.addEventListener('input', () => { if (i.classList.contains('invalid')) { i.classList.remove('invalid'); err.textContent = ''; } }));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(form));
+      const v = validateCourier(fd, couriers);
+      showErr(form, err, v);
+      if (v) return;
+      try {
+        const r = await api('/admin/couriers', { method: 'POST', body: { name: fd.name, code: fd.code } });
         couriers = (await api('/admin/couriers')).couriers.sort(bySurname);
         draw();
-        const s = sheet({
-          title: 'Kurýr přidán',
-          body: `<div class="new-code">
-              <span class="avatar lg" aria-hidden="true">${esc(initials(r.courier.name))}</span>
-              <p class="lbl-strong">${esc(r.courier.name)}</p>
-              <p class="muted small">Přihlašovací ID</p>
-              <div class="big-code mono" aria-label="ID ${r.courier.code.split('').join(' ')}">${r.courier.code}</div>
-              <p class="muted small">Předejte kurýrovi jméno a toto ID.</p>
-            </div>`,
-          footer: `<button class="btn btn-secondary" id="copy-new">${icon('copy', 18)}Kopírovat</button><button class="btn btn-primary" data-close autofocus>Hotovo</button>`,
-        });
-        s.wrap.querySelector('#copy-new').addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(r.courier.code); toast('ID zkopírováno', 'success', 1400); } catch { /* */ }
-        });
-      } catch (ex) { toast(ex.message, 'error'); }
+        toast(`Kurýr ${r.courier.name} přidán (ID ${r.courier.code})`, 'success');
+        view.querySelector('#add-form [name=name]').focus();
+      } catch (ex) { showErr(form, err, { field: /ID/.test(ex.message) ? 'code' : 'name', msg: ex.message }); }
     });
     view.querySelector('#search').addEventListener('input', (e) => {
       filter = e.target.value;

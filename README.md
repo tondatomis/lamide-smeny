@@ -35,11 +35,11 @@ Testy: `npm test` (reorganizační algoritmus). Integrační testy API běží n
 ## První kroky
 
 1. Přihlaste se jako administrátor.
-2. **Generování směn** → přidejte typy směn (např. `2K 5:30`, `3K 8:00`, `4K 5:00`), vyplňte
-   hromadné garance (všechny dny / po dnech v týdnu) a klikněte **Vygenerovat**. Jednotlivé dny lze upravit.
-3. **Kurýři** → přidejte kurýry; každý dostane unikátní 5místné ID.
-4. Volba pro měsíc M+1 je otevřena 1.–7. dne měsíce M (Europe/Prague). Pro testování ji otevřete
-   v **Nastavení → Ručně otevřít volbu**.
+2. **Generování směn** → přidejte typy směn (1K–5K, např. `2K 5:30`, `3K 8:00`, `4K 5:00`), u každého
+   typu zadejte **počet směn denně** (garance platí stejně pro všechny dny měsíce) a klikněte **Uložit garance**.
+3. **Kurýři** → přidejte kurýry: jméno a unikátní 5místné ID (zadává admin, lze později upravit).
+4. Plánování měsíce M+1 je otevřené 1.–7. dne měsíce M (Europe/Prague), jinak je uzamčené. Výjimku
+   povolíte v **Nastavení → Uzamčení plánování → Ručně otevřít plánování**.
 5. Kurýr se přihlásí jménem + ID, v kalendáři klikne na den a zvolí jednu směnu; nastaví
    „Kolik směn chci reálně odjet“.
 6. Admin v Kalendáři spustí **Reorganizace**, přepíná **Původní ↔ Reorganizované**, upravuje
@@ -81,7 +81,7 @@ se spočítá za zlomek sekundy.
 - `POST /api/login` `{type:"admin",username,password}` / `{type:"courier",name,code}`, `POST /api/logout`, `GET /api/me`
 - `GET /api/month/:YYYY-MM` – data měsíce (kurýr vidí jen agregace + své volby)
 - Kurýr: `PUT /api/my/pref` `{month,day,shiftTypeId|null}`, `PUT /api/my/desired` `{month,count|null}`
-- Admin (`/api/admin/...`): `shift-types` (GET/POST/PATCH/DELETE), `caps/:ym` (GET/PUT),
-  `caps/:ym/generate` (POST), `couriers` (GET/POST/PATCH/DELETE), `reorg/:ym` (POST),
+- Admin (`/api/admin/...`): `shift-types` (GET/POST/PATCH/DELETE, K 1–5), `caps/:ym` (GET → `daily` = počet směn denně; PUT po dnech
+  pro každý typ), `caps/:ym/generate` (POST `{daily:{typeId:n}}` – všechny dny stejně), `couriers` (GET/POST `{name,code}`/PATCH `{name?,code?,active?}`/DELETE), `reorg/:ym` (POST),
   `reorg/:ym/publish` (POST), `assignments/:ym` (PUT), `settings` (GET), `settings/override` (PUT), `password` (POST)
 - `GET /healthz`

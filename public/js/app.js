@@ -67,7 +67,7 @@ function shell(active) {
         <div class="topbar-right">
           <span class="who">${icon(isAdmin ? 'lock' : 'user', 16)}<span>${esc(u.name)}</span></span>
           ${themeButton()}
-          <button class="icon-btn" id="logout" aria-label="Odhlásit se" title="Odhlásit se">${icon('logout', 20)}</button>
+          <button class="logout-btn" id="logout" aria-label="Odhlásit se" title="Odhlásit se">${icon('logout', 20)}<span>Odhlásit</span></button>
         </div>
       </div>
     </header>

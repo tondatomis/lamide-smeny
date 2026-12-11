@@ -29,7 +29,7 @@ export function renderLogin(root, onLogin) {
     err.textContent = '';
     fields.innerHTML = mode === 'courier' ? `
       <label class="field"><span>Jméno</span><input name="name" autocomplete="name" required placeholder="Jan Novák"></label>
-      <label class="field"><span>ID kurýra</span><input name="code" inputmode="numeric" pattern="\\d{5}" maxlength="5" autocomplete="one-time-code" required placeholder="5 číslic" class="mono"></label>
+      <label class="field"><span>ID kurýra</span><input name="code" type="text" inputmode="numeric" pattern="\\d{5}" maxlength="5" autocomplete="one-time-code" required placeholder="např. 12345"></label>
     ` : `
       <label class="field"><span>Uživatelské jméno</span><input name="username" autocomplete="username" required></label>
       <label class="field"><span>Heslo</span>
@@ -44,15 +44,35 @@ export function renderLogin(root, onLogin) {
       eye.innerHTML = icon(show ? 'eyeOff' : 'eye', 18);
       eye.setAttribute('aria-label', show ? 'Skrýt heslo' : 'Zobrazit heslo');
     });
+    fields.querySelectorAll('input').forEach(i => i.addEventListener('input', () => { i.classList.remove('invalid'); i.removeAttribute('aria-invalid'); }));
     fields.querySelector('input')?.focus();
+  };
+  // chybový stav: červeně orámovat prázdná (nebo neplatná) pole, fokus na první z nich
+  const markInvalid = (names) => {
+    let first = null;
+    for (const n of names) {
+      const i = root.querySelector(`[name=${n}]`);
+      if (!i) continue;
+      i.classList.add('invalid'); i.setAttribute('aria-invalid', 'true');
+      first ||= i;
+    }
+    first?.focus();
   };
   root.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode; localStorage.setItem('loginMode', mode); paint(); }));
   paint();
   root.querySelector('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    if (mode === 'courier' && (!fd.name?.trim() || !/^\d{5}$/.test(fd.code || ''))) { err.textContent = 'Vyplňte jméno a 5místné ID.'; return; }
-    if (mode === 'admin' && (!fd.username?.trim() || !fd.password)) { err.textContent = 'Vyplňte jméno a heslo.'; return; }
+    if (mode === 'courier' && (!fd.name?.trim() || !/^\d{5}$/.test(fd.code || ''))) {
+      err.textContent = 'Vyplňte jméno a 5místné ID.';
+      markInvalid([!fd.name?.trim() && 'name', !/^\d{5}$/.test(fd.code || '') && 'code'].filter(Boolean));
+      return;
+    }
+    if (mode === 'admin' && (!fd.username?.trim() || !fd.password)) {
+      err.textContent = 'Vyplňte jméno a heslo.';
+      markInvalid([!fd.username?.trim() && 'username', !fd.password && 'password'].filter(Boolean));
+      return;
+    }
     const btn = root.querySelector('#submit');
     btn.disabled = true; btn.innerHTML = '<span class="spinner sm"></span> Přihlašuji…';
     try {

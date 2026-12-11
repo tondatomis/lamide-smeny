@@ -2,7 +2,8 @@ import { icon } from '../icons.js';
 import { api, esc, toast, sheet, confirmDialog, loaderOverlay, sleep, monthTitle, addMonths, fmtDate, dayTitle, WD_SHORT, plural, kClass } from '../ui.js';
 import { setMonth } from '../app.js';
 
-let adminMode = 'orig'; // 'orig' | 'reorg'
+// zvolené zobrazení per měsíc; výchozí = „Reorganizované“, pokud reorganizace existuje
+const modeByMonth = {}; // ym -> 'orig' | 'reorg'
 const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
 
 export async function renderCalendar(view, state) {
@@ -11,6 +12,8 @@ export async function renderCalendar(view, state) {
   if (data.month !== state.month) return;
 
   const typeById = () => new Map(data.types.map(t => [t.id, t]));
+  const mode = () => (data.run ? (modeByMonth[data.month] || 'reorg') : 'orig');
+  const isReorg = () => mode() === 'reorg';
 
   /* ---------- pomocné výpočty ---------- */
   function assignedByDay() {
@@ -75,44 +78,76 @@ export async function renderCalendar(view, state) {
   }
 
   /* ---------- admin: akce + souhrn ---------- */
+  /** Převis = Σ přes dny a typy max(0, zvoleno − garance); naplnění = Σ min(zvoleno, garance). */
+  function oversubscription() {
+    let over = 0, fill = 0; const days = new Set();
+    const pc = data.prefCounts || {};
+    const allDays = new Set([...Object.keys(data.caps), ...Object.keys(pc)]);
+    for (const d of allDays) {
+      const caps = data.caps[d] || {}, row = pc[d] || {};
+      for (const t of new Set([...Object.keys(caps), ...Object.keys(row)])) {
+        const n = row[t] || 0, c = caps[t] || 0;
+        if (n > c) { over += n - c; days.add(d); }
+        fill += Math.min(n, c);
+      }
+    }
+    return { over, fill, days: days.size };
+  }
+
   function adminPanel() {
     const has = !!data.run;
-    const mode = has ? adminMode : 'orig';
-    const st = mode === 'reorg' ? data.stats : null;
+    const reorgView = isReorg();
+    const st = reorgView ? data.stats : null;
     const o = data.original;
     const capsTotal = o.capsTotal;
     const prefsTotal = o.prefsTotal;
-    const cards = mode === 'reorg' && st ? [
+    const noCaps = !Object.keys(data.caps).length;
+    const ov = oversubscription();
+    const dgCouriers = st ? st.perCourier.filter(p => p.downgrades > 0).length : 0;
+    const cards = reorgView && st ? [
       ['Pokrytí garancí', `${Math.round(st.coverage * 100)} %`, `${st.covered} z ${st.capsTotal}`, st.coverage >= 0.999 ? 'good' : ''],
       ['Přiděleno směn', st.assigned, `z ${st.prefsTotal} preferencí`, ''],
-      ['Downgrady', st.downgrades, `${st.perCourier.filter(p => p.downgrades > 0).length} ${plural(st.perCourier.filter(p => p.downgrades > 0).length, 'kurýr', 'kurýři', 'kurýrů')}`, st.downgrades ? 'warn' : ''],
+      ['Downgrady', st.downgrades, `${dgCouriers} ${plural(dgCouriers, 'kurýr', 'kurýři', 'kurýrů')}`, st.downgrades ? 'warn' : ''],
       ['Bez směny', st.perCourier.filter(p => p.selected > 0 && p.assigned === 0).length, 'kurýrů s preferencí', ''],
     ] : [
       ['Garance', capsTotal, 'směn v měsíci', ''],
       ['Preference', prefsTotal, `${o.perCourier.length} ${plural(o.perCourier.length, 'kurýr', 'kurýři', 'kurýrů')}`, ''],
-      ['Převis', Math.max(0, prefsTotal - capsTotal), prefsTotal > capsTotal ? 'víc zájmu než garancí' : 'bez převisu', prefsTotal > capsTotal ? 'warn' : ''],
-      ['Naplnění', capsTotal ? `${Math.round(Math.min(prefsTotal, capsTotal) / capsTotal * 100)} %` : '–', 'max. teoretické', ''],
+      ['Převis', ov.over, ov.over ? `${plural(ov.over, 'směna', 'směny', 'směn')} nad garancí · ${ov.days} ${plural(ov.days, 'den', 'dny', 'dní')}` : 'bez převisu', ov.over ? 'warn' : ''],
+      ['Naplnění', capsTotal ? `${Math.round(ov.fill / capsTotal * 100)} %` : '–', 'max. teoretické', ''],
     ];
+    const pub = has && data.run.published;
+    // po reorganizaci je hlavní akcí zveřejnění, reorganizace se stává sekundární „Spustit znovu“
+    const reorgBtn = has
+      ? `<button class="btn btn-secondary" id="reorg">${icon('restore', 18)}Spustit znovu</button>`
+      : `<button class="btn btn-primary" id="reorg" ${noCaps ? 'disabled title="Nejdřív vygenerujte garance"' : ''}>${icon('sparkles', 18)}Reorganizace</button>`;
+    const publishBtn = has
+      ? `<button class="btn ${pub ? 'btn-tinted-green' : 'btn-primary'}" id="publish" title="${pub ? 'Skrýt rozpis kurýrům' : 'Zveřejnit rozpis kurýrům'}">
+            ${icon(pub ? 'check' : 'eye', 18)}${pub ? 'Zveřejněno' : 'Zveřejnit kurýrům'}</button>`
+      : '';
     return `
       <div class="admin-bar">
         <div class="admin-actions">
-          <button class="btn btn-primary" id="reorg">${icon('sparkles', 18)}Reorganizace</button>
+          ${publishBtn}
+          ${reorgBtn}
           <button class="btn btn-secondary" id="giriton">${icon('send', 18)}Giriton</button>
         </div>
         ${has ? `
         <div class="admin-right">
           <div class="segmented" role="tablist" aria-label="Zobrazení">
-            <button role="tab" data-view="orig" class="${mode === 'orig' ? 'active' : ''}" aria-selected="${mode === 'orig'}">Původní</button>
-            <button role="tab" data-view="reorg" class="${mode === 'reorg' ? 'active' : ''}" aria-selected="${mode === 'reorg'}">Reorganizované</button>
+            <button role="tab" data-view="orig" class="${!reorgView ? 'active' : ''}" aria-selected="${!reorgView}">Původní</button>
+            <button role="tab" data-view="reorg" class="${reorgView ? 'active' : ''}" aria-selected="${reorgView}">Reorganizované</button>
           </div>
-          <button class="btn ${data.run.published ? 'btn-tinted-green' : 'btn-secondary'}" id="publish" title="${data.run.published ? 'Skrýt rozpis kurýrům' : 'Zveřejnit rozpis kurýrům'}">
-            ${icon(data.run.published ? 'check' : 'eye', 18)}${data.run.published ? 'Zveřejněno' : 'Zveřejnit kurýrům'}
-          </button>
         </div>` : ''}
       </div>
+      ${noCaps ? `
+      <section class="card empty-state">
+        <span class="empty-ic">${icon('calendar', 28)}</span>
+        <div><h2>Pro tento měsíc nejsou garance</h2><p class="muted">Nejdřív vygenerujte směny – pak se kurýrům otevře volba a půjde spustit reorganizace.</p></div>
+        <a class="btn btn-primary" href="#/smeny">Vygenerovat směny →</a>
+      </section>` : `
       <div class="stat-grid">
         ${cards.map(([l, v, s, cls]) => `<div class="stat card ${cls}"><span class="stat-lbl">${l}</span><span class="stat-num">${v}</span><span class="stat-sub">${s}</span></div>`).join('')}
-      </div>`;
+      </div>`}`;
   }
 
   /* ---------- kalendář ---------- */
@@ -138,23 +173,33 @@ export async function renderCalendar(view, state) {
       }
       if (!capT && !pref) cls += ' no-shifts';
     } else {
-      const reorg = data.run && adminMode === 'reorg';
-      const src = reorg ? aByDay : pByDay;
+      const src = isReorg() ? aByDay : pByDay;
       const row = src[day] || {};
       const n = Object.values(row).reduce((a, l) => a + l.length, 0);
       if (capT > 0 || n > 0) {
-        const pct = capT ? Math.min(100, Math.round(n / capT * 100)) : 100;
-        const over = n > capT;
+        // pokrytí po typech: Σ min(obsazeno, garance) – celkový součet by schoval chybějící typ za převisem jiného
+        let covered = 0;
+        for (const t of Object.keys(caps)) covered += Math.min((row[t] || []).length, caps[t]);
+        const pct = capT ? Math.round(covered / capT * 100) : 100;
+        // zelená = plné, oranžová/červená = chybí lidi (pod garancí), šedá = převis (nad garancí)
+        const st = covered < capT ? (isReorg() && covered < capT * 0.75 ? 'under bad' : 'under') : n > capT ? 'over' : 'full';
         const tids = [...new Set([...Object.keys(caps), ...Object.keys(row)].map(Number))].sort((a, b) => {
           const A = tmap.get(a), B = tmap.get(b); return A.k - B.k || A.startMin - B.startMin;
         });
+        const problemKs = [];
+        for (const t of tids) {
+          const ty = tmap.get(t);
+          if ((row[t] || []).length < (caps[t] || 0) && !problemKs.includes(ty.k)) problemKs.push(ty.k);
+        }
         inner = `
-          <div class="cell-ratio ${over ? 'over' : n === capT && capT ? 'full' : ''}"><b>${n}</b><span>/${capT}</span></div>
-          <div class="cell-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>
+          <div class="cell-ratio ${st}"><b>${n}</b><span>/${capT}</span></div>
+          <div class="cell-bar ${st}" aria-hidden="true"><span style="width:${pct}%"></span></div>
+          ${problemKs.length ? `<span class="cell-dots" aria-hidden="true">${problemKs.slice(0, 3).map(k => `<i class="${kClass(k)}"></i>`).join('')}</span>` : ''}
           <ul class="cell-types">${tids.map(t => {
             const ty = tmap.get(t); const c = caps[t] || 0; const k = (row[t] || []).length;
-            return `<li class="${kClass(ty.k)}"><i></i><span>${ty.k}K ${esc(ty.label.split(' ')[1])}</span><b class="${k > c ? 'over' : ''}">${k}/${c}</b></li>`;
+            return `<li class="${kClass(ty.k)}"><i></i><span>${ty.k}K ${esc(ty.label.split(' ')[1])}</span><b class="${k > c ? 'over' : k < c ? 'under' : ''}">${k}/${c}</b></li>`;
           }).join('')}</ul>`;
+        cls = `st-${st.split(' ')[0]}`;
       } else cls = 'no-shifts';
     }
     const label = `${day}. ${WD_SHORT[wd]}`;
@@ -183,12 +228,13 @@ export async function renderCalendar(view, state) {
     if (!ks.length) return '';
     return `<div class="legend">${ks.map(k => `<span class="legend-item ${kClass(k)}"><i></i>${k}K</span>`).join('')}
       ${!isAdmin ? `<span class="legend-sep"></span><span class="legend-item lg-pref"><i></i>zvoleno</span>${data.published ? '<span class="legend-item lg-asg"><i></i>přiděleno</span>' : ''}` : ''}
-      ${isAdmin ? `<span class="legend-sep"></span><span class="muted small">${data.run && adminMode === 'reorg' ? 'přiděleno / garance' : 'zvoleno / garance'}</span>` : ''}</div>`;
+      ${isAdmin ? `<span class="legend-sep"></span><span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span><span class="legend-item lg-st over"><i></i>převis</span>
+        <span class="legend-sep"></span><span class="muted small">${isReorg() ? 'přiděleno / garance' : 'zvoleno / garance'}</span>` : ''}</div>`;
   }
 
   /* ---------- graf per kurýr ---------- */
   function chartHtml() {
-    if (!isAdmin || !data.run || adminMode !== 'reorg') return '';
+    if (!isAdmin || !isReorg()) return '';
     const names = new Map(data.couriers.map(c => [c.id, c.name]));
     const rows = data.stats.perCourier.filter(p => p.selected > 0 || p.assigned > 0)
       .map(p => ({ ...p, name: names.get(p.courierId) || `#${p.courierId}` }))
@@ -268,7 +314,7 @@ export async function renderCalendar(view, state) {
     } else {
       view.querySelector('#giriton').addEventListener('click', () => toast('Odeslání do Giritonu bude brzy dostupné', 'info'));
       view.querySelector('#reorg').addEventListener('click', runReorg);
-      view.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { adminMode = b.dataset.view; draw(); }));
+      view.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { modeByMonth[data.month] = b.dataset.view; draw(); }));
       view.querySelector('#publish')?.addEventListener('click', togglePublish);
     }
   }
@@ -298,7 +344,7 @@ export async function renderCalendar(view, state) {
       const d = await api(`/admin/reorg/${data.month}`, { method: 'POST' });
       const rest = 1100 - (Date.now() - t0);
       if (rest > 0) await sleep(rest);
-      data = d; adminMode = 'reorg';
+      data = d; modeByMonth[data.month] = 'reorg';
       ov.close(); draw();
       toast(`Hotovo – pokrytí ${Math.round(d.stats.coverage * 100)} %`, 'success');
     } catch (e) { ov.close(); toast(e.message, 'error'); }
@@ -324,7 +370,7 @@ export async function renderCalendar(view, state) {
     const refresh = () => {
       const tmap = typeById();
       if (!isAdmin) s.body.innerHTML = courierDayBody(day, tmap);
-      else if (data.run && adminMode === 'reorg') s.body.innerHTML = adminReorgDayBody(day, tmap);
+      else if (isReorg()) s.body.innerHTML = adminReorgDayBody(day, tmap);
       else s.body.innerHTML = adminOrigDayBody(day, tmap);
       const sub = s.el.querySelector('.sheet-sub') || (() => { const p = document.createElement('p'); p.className = 'sheet-sub'; s.el.querySelector('.sheet-head > div').appendChild(p); return p; })();
       const capT = sum(data.caps[day]);

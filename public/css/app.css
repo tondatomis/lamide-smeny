@@ -299,18 +299,28 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 /* admin cell */
 .cell-ratio { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; position: absolute; top: 12px; right: 10px; }
 .cell-ratio span { font-size: 13px; color: var(--text-3); font-weight: 560; }
-.cell-ratio.over b { color: var(--orange); }
 .cell-ratio.full b { color: var(--green); }
+.cell-ratio.under b { color: var(--orange); }
+.cell-ratio.under.bad b { color: var(--red); }
+.cell-ratio.over b { color: var(--text-2); }
 .cell-bar { width: 100%; height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; margin-top: 2px; }
-.cell-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
-.cell-ratio.over + .cell-bar span { background: var(--orange); }
-.cell-ratio.full + .cell-bar span { background: #34c759; }
+.cell-bar span { display: block; height: 100%; background: var(--text-3); border-radius: 4px; }
+.cell-bar.full span { background: #34c759; }
+.cell-bar.under span { background: #ff9f0a; }
+.cell-bar.under.bad span { background: #ff3b30; }
+.cell-bar.over span { background: var(--text-3); }
+.cell-dots { display: none; }
 .cell-types { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 2px; }
 .cell-types li { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
 .cell-types li i { width: 7px; height: 7px; border-radius: 50%; background: var(--k); flex: none; }
 .cell-types li span { overflow: hidden; text-overflow: ellipsis; }
 .cell-types li b { margin-left: auto; font-weight: 620; font-variant-numeric: tabular-nums; color: var(--text); }
-.cell-types li b.over { color: var(--orange); }
+.cell-types li b.over { color: var(--text-3); }
+.cell-types li b.under { color: var(--orange); }
+.legend-item.lg-st i { border-radius: 50%; width: 9px; height: 9px; }
+.legend-item.lg-st.full i { background: #34c759; }
+.legend-item.lg-st.under i { background: #ff9f0a; }
+.legend-item.lg-st.over i { background: var(--text-3); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: center; font-size: 13px; color: var(--text-2); margin-top: -4px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 560; }
@@ -550,6 +560,8 @@ tr.weekend th, tr.weekend td { background: color-mix(in srgb, var(--surface-2) 5
   .cell-ratio span { font-size: 10.5px; }
   .cell-bar { height: 3px; width: 80%; margin: 0; }
   .cell-types { display: none; }
+  .cell-dots { display: flex; gap: 3px; justify-content: center; height: 6px; }
+  .cell-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--k); }
 
   .legend { gap: 10px; font-size: 12px; }
 
@@ -599,13 +611,23 @@ p .ic, .muted.small .ic { display: inline-block; vertical-align: -3px; margin-ri
 .time-input { width: 110px; font-variant-numeric: tabular-nums; }
 .legend-item.lg-pref i { background: var(--surface-3); }
 .legend-item.lg-asg i { background: var(--text-2); }
-@media (max-width: 640px) {
-  .stat-grid { gap: 8px; }
-  .stat { padding: 10px 14px; border-radius: 14px; }
-  .stat .stat-num { font-size: 20px; }
-  .stat .stat-sub { display: none; }
-}
 tbody th, tfoot th { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 tfoot th { background: var(--surface-2); z-index: 2; }
 tr.weekend th { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); }
 thead th:first-child { left: 0; z-index: 3; }
+
+/* ---------- Admin: prázdný měsíc ---------- */
+.empty-state { display: flex; align-items: center; gap: 18px; padding: 20px 24px; }
+.empty-state > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.empty-state h2 { font-size: 17px; }
+.empty-ic { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+@media (max-width: 640px) {
+  .empty-state { flex-direction: column; align-items: stretch; text-align: center; gap: 12px; padding: 20px 16px; }
+  .empty-ic { align-self: center; }
+  /* kompaktní statistiky 2×2 */
+  .stat-grid { gap: 8px; }
+  .stat { padding: 9px 12px; border-radius: 14px; min-height: 64px; gap: 0; justify-content: center; }
+  .stat .stat-lbl { font-size: 12px; }
+  .stat .stat-num { font-size: 19px; line-height: 1.15; }
+  .stat .stat-sub { display: block; font-size: 12px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

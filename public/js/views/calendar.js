@@ -136,12 +136,16 @@ export async function renderCalendar(view, state) {
       ? `<button class="btn ${pub ? 'btn-tinted-green' : 'btn-primary'}" id="publish" title="${pub ? 'Skrýt rozpis kurýrům' : 'Zveřejnit rozpis kurýrům'}">
             ${icon(pub ? 'check' : 'eye', 18)}${pub ? 'Zveřejněno' : 'Zveřejnit kurýrům'}</button>`
       : '';
+    // na mobilu zůstává viditelná jen hlavní akce, vedlejší („Spustit znovu“, „Giriton“) jsou v menu „⋯“
     return `
       <div class="admin-bar">
         <div class="admin-actions">
           ${publishBtn}
-          ${reorgBtn}
-          <button class="btn btn-secondary" id="giriton">${icon('send', 18)}Giriton</button>
+          ${has ? `<span class="secondary-actions">${reorgBtn}</span>` : reorgBtn}
+          <span class="secondary-actions"><button class="btn btn-secondary" id="giriton">${icon('send', 18)}Giriton</button></span>
+          <div class="more-wrap">
+            <button class="btn btn-secondary more-btn" id="more-actions" aria-haspopup="menu" aria-expanded="false" aria-label="Další akce" title="Další akce">${icon('more', 20)}</button>
+          </div>
         </div>
         ${has ? `
         <div class="admin-right">
@@ -206,8 +210,10 @@ export async function renderCalendar(view, state) {
           const ty = tmap.get(t);
           if ((row[t] || []).length < (caps[t] || 0) && !problemKs.includes(ty.k)) problemKs.push(ty.k);
         }
+        // číslo i pruh ukazují totéž: pokrytí Σ min(obsazeno, garance) / garance; převis zvlášť jako +N
+        const extra = n - covered;
         inner = `
-          <div class="cell-ratio ${st}"><b>${n}</b><span>/${capT}</span></div>
+          <div class="cell-ratio ${st}" title="${isReorg() ? 'Přiděleno' : 'Zvoleno'} v rámci garancí ${covered} z ${capT}${extra > 0 ? `, navíc ${extra} nad garancí` : ''}"><b>${covered}</b><span>/${capT}</span>${extra > 0 ? `<em>+${extra}</em>` : ''}</div>
           <div class="cell-bar ${st}" aria-hidden="true"><span style="width:${pct}%"></span></div>
           ${problemKs.length ? `<span class="cell-dots" aria-hidden="true">${problemKs.slice(0, 3).map(k => `<i class="${kClass(k)}"></i>`).join('')}</span>` : ''}
           <ul class="cell-types">${tids.map(t => {
@@ -241,10 +247,16 @@ export async function renderCalendar(view, state) {
   function legendHtml() {
     const ks = [...new Set(data.types.map(t => t.k))].sort((a, b) => a - b);
     if (!ks.length) return '';
-    return `<div class="legend">${ks.map(k => `<span class="legend-item ${kClass(k)}"><i></i>${k}K</span>`).join('')}
-      ${!isAdmin ? `<span class="legend-sep"></span><span class="legend-item"><span class="mini-chip outline">K</span>zvoleno</span>${data.published ? '<span class="legend-item"><span class="mini-chip filled">K</span>přiděleno</span>' : ''}` : ''}
-      ${isAdmin ? `<span class="legend-sep"></span><span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span><span class="legend-item lg-st over"><i></i>převis</span>
-        <span class="legend-sep"></span><span class="muted small">${isReorg() ? 'přiděleno / garance' : 'zvoleno / garance'}</span>` : ''}</div>`;
+    // skupiny místo oddělovačů „|“ – na mobilu se skládají pod sebe a nevznikne osamocený oddělovač
+    const groups = [ks.map(k => `<span class="legend-item ${kClass(k)}"><i></i>${k}K</span>`).join('')];
+    if (!isAdmin) {
+      groups.push(`<span class="legend-item"><span class="mini-chip outline">K</span>zvoleno</span>${data.published ? `<span class="legend-item"><span class="mini-chip filled">K</span>přiděleno</span>
+        <span class="legend-item lg-chg"><i></i>změna</span>` : ''}`);
+    } else {
+      groups.push(`<span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span>${isReorg() ? '<span class="legend-item lg-st bad"><i></i>chybí víc než ¼</span>' : ''}<span class="legend-item lg-st over"><i></i>převis</span>`);
+      groups.push(`<span class="legend-item legend-note">${isReorg() ? 'přiděleno / garance' : 'zvoleno / garance'}</span>`);
+    }
+    return `<div class="legend">${groups.map(g => `<span class="legend-group">${g}</span>`).join('')}</div>`;
   }
 
   /* ---------- graf per kurýr ---------- */
@@ -338,8 +350,16 @@ export async function renderCalendar(view, state) {
       }));
       view.querySelector('#desired-reset')?.addEventListener('click', () => saveDesired(null));
     } else {
-      view.querySelector('#giriton').addEventListener('click', () => toast('Odeslání do Giritonu bude brzy dostupné', 'info'));
+      const giriton = () => toast('Odeslání do Giritonu bude brzy dostupné', 'info');
+      view.querySelector('#giriton').addEventListener('click', giriton);
       view.querySelector('#reorg').addEventListener('click', runReorg);
+      view.querySelector('#more-actions').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openActionsMenu(e.currentTarget, [
+          ...(data.run ? [['restore', 'Spustit reorganizaci znovu', runReorg]] : []),
+          ['send', 'Odeslat do Giritonu', giriton],
+        ]);
+      });
       view.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { modeByMonth[data.month] = b.dataset.view; draw(); }));
       view.querySelector('#publish')?.addEventListener('click', togglePublish);
       view.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => {
@@ -357,6 +377,26 @@ export async function renderCalendar(view, state) {
       if (d.month === state.month) { data = d; draw(); }
     } catch { /* toast už ukazuje původní chybu */ }
     return true;
+  }
+
+  /** Jednoduché menu akcí pod tlačítkem „⋯“ (Esc / klik mimo zavře). */
+  function openActionsMenu(btn, items) {
+    const host = btn.parentElement;
+    const prev = host.querySelector('.menu');
+    if (prev) { prev._close(); return; }
+    const m = document.createElement('div');
+    m.className = 'menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = items.map(([ic, label], i) => `<button role="menuitem" data-i="${i}">${icon(ic, 18)}${esc(label)}</button>`).join('');
+    host.appendChild(m);
+    btn.setAttribute('aria-expanded', 'true');
+    const onDoc = (e) => { if (!m.contains(e.target)) close(); };
+    const onKey = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
+    function close() { m.remove(); btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', onDoc, true); document.removeEventListener('keydown', onKey); }
+    m._close = close;
+    setTimeout(() => document.addEventListener('click', onDoc, true));
+    document.addEventListener('keydown', onKey);
+    m.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { close(); items[Number(b.dataset.i)][2](); }));
+    m.querySelector('button').focus();
   }
 
   let desiredTimer = null, desiredSeq = 0, desiredPending = false;
@@ -417,6 +457,9 @@ export async function renderCalendar(view, state) {
   }
 
   /* ---------- detail dne ---------- */
+  // stejné barvy jako kalendář: zelená = plné, oranžová = chybí lidi, šedá = převis
+  const covClass = (n, c) => (n > c ? 'over' : n === c ? 'full' : 'under');
+
   function openDaySheet(day) {
     const title = dayTitle(data.month, day, data.firstWeekday);
     const s = sheet({ title: esc(title), subtitle: '', body: '' });
@@ -427,7 +470,15 @@ export async function renderCalendar(view, state) {
       else s.body.innerHTML = adminOrigDayBody(day, tmap);
       const sub = s.el.querySelector('.sheet-sub') || (() => { const p = document.createElement('p'); p.className = 'sheet-sub'; s.el.querySelector('.sheet-head > div').appendChild(p); return p; })();
       const capT = sum(data.caps[day]);
-      sub.textContent = capT ? `Garance celkem: ${capT}` : 'Žádné vypsané směny';
+      let subTxt = capT ? `Garance celkem: ${capT}` : 'Žádné vypsané směny';
+      if (isAdmin && capT) {
+        // stejné číslo jako v buňce kalendáře: Σ min(obsazeno, garance)
+        const row = (isReorg() ? assignedByDay() : prefsByDay())[day] || {};
+        let covered = 0;
+        for (const [t, c] of Object.entries(data.caps[day])) covered += Math.min((row[t] || []).length, c);
+        subTxt += ` · pokryto ${covered} z ${capT}`;
+      }
+      sub.textContent = subTxt;
       bindDay(day, s, refresh);
     };
     refresh();
@@ -441,13 +492,17 @@ export async function renderCalendar(view, state) {
     const tids = Object.keys(caps).map(Number).map(id => tmap.get(id)).filter(Boolean).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
     const asg = data.published ? tmap.get(data.assigned[day]) : null;
     let html = '';
+    const mineT = tmap.get(mine);
     if (data.published) {
+      // po zveřejnění: jen přidělená směna a tvá volba; obsazenost směn je sbalená níže
+      const down = asg && mineT && asg.k < mineT.k;
       html += asg
-        ? `<div class="result-banner ${kClass(asg.k)}">${icon('check', 20)}<div><b>Přidělená směna: ${esc(asg.label)}</b>${mine && mine !== asg.id ? `<span>${tmap.get(mine) && asg.k < tmap.get(mine).k ? '↓ ' : ''}místo ${esc(tmap.get(mine)?.label || '')} (tvá volba)</span>` : ''}</div></div>`
-        : `<div class="result-banner neutral">${icon('info', 20)}<div><b>${mine ? 'Tento den ti směna nebyla přidělena' : 'Tento den nemáš směnu'}</b></div></div>`;
+        ? `<div class="result-banner ${kClass(asg.k)}">${icon('check', 20)}<div><b>Přidělená směna: ${esc(asg.label)}</b>${mineT ? `<span>${mineT.id !== asg.id ? `${down ? '↓ ' : ''}Změna – tvá volba byla ${esc(mineT.label)}` : `Tvá volba: ${esc(mineT.label)}`}</span>` : ''}</div></div>`
+        : `<div class="result-banner neutral">${icon('info', 20)}<div><b>${mine ? 'Tento den ti směna nebyla přidělena' : 'Tento den nemáš směnu'}</b>${mineT ? `<span>Tvá volba: ${esc(mineT.label)}</span>` : ''}</div></div>`;
     }
     if (!tids.length) return html + `<div class="empty-sm">${icon('calendar', 28)}<p>Na tento den nejsou vypsané žádné směny.</p></div>`;
-    if (!open) html += `<p class="muted small sheet-note">${icon('lock', 14)} ${data.published && data.status.state === 'open' ? 'Rozpis je zveřejněn – volba je uzavřena.' : `Volba je ${data.status.state === 'notyet' ? 'zatím neotevřená' : 'uzavřená'} – jen ke čtení.`}</p>`;
+    if (!open) html += `<p class="muted small sheet-note lock-note">${icon('lock', 14)} ${data.published ? 'Rozpis je zveřejněn – volba je uzavřena.' : `Volba je ${data.status.state === 'notyet' ? 'zatím neotevřená' : 'uzavřená'} – jen ke čtení.`}</p>`;
+    if (data.published) html += `<details class="day-more"><summary>Obsazenost směn tohoto dne</summary>`;
     html += `<div class="options" role="radiogroup" aria-label="Preferovaná směna">`;
     for (const t of tids) {
       const c = caps[t.id] || 0;
@@ -461,7 +516,7 @@ export async function renderCalendar(view, state) {
           <span class="opt-main">
             <span class="opt-title">${esc(t.label)}</span>
             <span class="opt-sub">Zvoleno ${n} / ${c} ${plural(c, 'místo', 'místa', 'míst')}${over > 0 ? ` · <span class="over">převis +${over}</span>` : ''}</span>
-            <span class="opt-bar ${over > 0 ? 'over' : ''}"><span style="width:${pct}%"></span></span>
+            <span class="opt-bar ${covClass(n, c)}"><span style="width:${pct}%"></span></span>
           </span>
           <span class="opt-radio" aria-hidden="true">${sel ? icon('check', 16) : ''}</span>
         </button>`;
@@ -473,6 +528,7 @@ export async function renderCalendar(view, state) {
           <span class="opt-radio" aria-hidden="true">${!mine ? icon('check', 16) : ''}</span>
         </button>
       </div>
+      ${data.published ? '</details>' : ''}
       ${open ? '<p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu. Při převisu rozhodne reorganizace.</p>' : ''}`;
     return html;
   }
@@ -487,7 +543,7 @@ export async function renderCalendar(view, state) {
       const list = (p[t.id] || []).map(id => names.get(id) || `#${id}`).sort((a, b) => a.localeCompare(b, 'cs'));
       const c = caps[t.id] || 0;
       return `<section class="type-block ${kClass(t.k)}">
-        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${list.length > c ? 'over' : ''}">${list.length} / ${c}</span></header>
+        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${covClass(list.length, c)}">${list.length} / ${c}</span></header>
         ${list.length ? `<ul class="people">${list.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="muted small">Nikdo nezvolil</p>'}
       </section>`;
     }).join('')}</div>`;
@@ -506,7 +562,7 @@ export async function renderCalendar(view, state) {
       const list = (a[t.id] || []).map(id => ({ id, name: names.get(id) || `#${id}` })).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
       const c = caps[t.id] || 0;
       html += `<section class="type-block ${kClass(t.k)}">
-        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${list.length > c ? 'over' : list.length === c ? 'full' : ''}">${list.length} / ${c}</span></header>
+        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${covClass(list.length, c)}">${list.length} / ${c}</span></header>
         ${list.length ? `<ul class="people editable">${list.map(p => {
           const pt = tmap.get(prefOf.get(p.id));
           const dg = pt && pt.k > t.k, ch = pt && !dg && pt.id !== t.id;
@@ -527,15 +583,17 @@ export async function renderCalendar(view, state) {
     const perC = new Map((data.stats?.perCourier || []).map(p => [p.courierId, p]));
     const reasonTag = (u) => {
       const pc = perC.get(u.id);
-      if (pc && pc.target > 0 && pc.assigned >= pc.target) return `<span class="tag" title="Kurýr má tolik směn, kolik chtěl">dosažen kýžený počet ${pc.assigned}/${pc.target}</span>`;
+      if (pc && pc.target > 0 && pc.assigned >= pc.target) return `<span class="reason" title="Kurýr má tolik směn, kolik chtěl">Dosažen kýžený počet ${pc.assigned}/${pc.target}</span>`;
       const free = Object.keys(caps).map(Number).filter(tid => { const t = tmap.get(tid); return t && u.pref && t.k <= u.pref.k && (a[tid] || []).length < caps[tid]; });
-      if (!free.length) return `<span class="tag" title="Směny stejného nebo nižšího K jsou plně obsazené">plno</span>`;
-      return `<span class="tag tag-warn" title="Ve směně ${esc(free.map(t => tmap.get(t).label).join(', '))} je volné místo">volné místo</span>`;
+      if (!free.length) return `<span class="reason" title="Směny stejného nebo nižšího K jsou plně obsazené">Plno ve směnách stejného nebo nižšího K</span>`;
+      return `<span class="reason warn">Volné místo: ${esc(free.map(t => tmap.get(t).label).join(', '))}</span>`;
     };
     const typeOpts = Object.keys(caps).map(Number).map(id => tmap.get(id)).filter(Boolean).sort((x, y) => x.k - y.k || x.startMin - y.startMin);
+    // výchozí směna pro přidání = první, které ještě chybí lidi (ne plně obsazená)
+    const defType = (typeOpts.find(t => (a[t.id] || []).length < caps[t.id]) || typeOpts[0])?.id;
     html += `<section class="add-block">
       <h3>Nepřidělení s preferencí <span class="count">${unassigned.length}</span></h3>
-      ${unassigned.length ? `<ul class="people editable">${unassigned.map(u => `<li><span class="pname">${esc(u.name)}</span><span class="chip sm ${kClass(u.pref?.k || 2)}">${esc(u.pref?.label || '')}</span>${reasonTag(u)}</li>`).join('')}</ul>` : '<p class="muted small">Všichni se svou preferencí mají směnu.</p>'}
+      ${unassigned.length ? `<ul class="people editable">${unassigned.map(u => `<li class="unasg"><span class="pname">${esc(u.name)}</span><span class="chip sm ${kClass(u.pref?.k || 2)}">${esc(u.pref?.label || '')}</span>${reasonTag(u)}</li>`).join('')}</ul>` : '<p class="muted small">Všichni se svou preferencí mají směnu.</p>'}
       ${typeOpts.length ? `
       <h3>Přidat kurýra ke směně</h3>
       <div class="add-form">
@@ -544,7 +602,7 @@ export async function renderCalendar(view, state) {
           ${unassigned.length ? `<optgroup label="S preferencí na tento den">${unassigned.map(u => `<option value="${u.id}" data-pref="${u.pref?.id || ''}">${esc(u.name)} (${esc(u.pref?.label || '')})</option>`).join('')}</optgroup>` : ''}
           ${others.length ? `<optgroup label="Ostatní aktivní">${others.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>` : ''}
         </select>
-        <select id="add-type" aria-label="Směna">${typeOpts.map(t => `<option value="${t.id}">${esc(t.label)} (${(a[t.id] || []).length}/${caps[t.id]})</option>`).join('')}</select>
+        <select id="add-type" aria-label="Směna">${typeOpts.map(t => { const h = (a[t.id] || []).length; return `<option value="${t.id}" ${t.id === defType ? 'selected' : ''}>${esc(t.label)} (${h}/${caps[t.id]})</option>`; }).join('')}</select>
         <button class="btn btn-primary" id="add-btn">${icon('plus', 18)}Přidat</button>
       </div>` : ''}
     </section>`;

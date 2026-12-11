@@ -759,3 +759,11 @@ thead th:first-child { left: 0; z-index: 3; }
 }
 @media (min-width: 641px) { .caps-list, .caps-foot { max-width: 760px; width: 100%; } }
 .opt-title.opt-time { font-size: 18.6px; font-variant-numeric: tabular-nums; }
+/* jméno uživatele i na mobilu (nav je skrytá, místo v hlavičce je) */
+@media (max-width: 820px) {
+  .who { display: inline-flex; margin-right: 2px; font-size: 13.5px; max-width: 150px; }
+}
+@media (max-width: 400px) {
+  .who { max-width: 110px; }
+  .who svg { display: none; }
+}

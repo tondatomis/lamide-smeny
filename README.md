@@ -1,0 +1,85 @@
+# LAMIDE Směny
+
+Webová aplikace pro plánování směn kurýrů (rohlik.cz). Kurýři si volí preferované směny,
+administrátor spravuje typy směn a garance a jedním tlačítkem spustí **Reorganizaci** –
+optimální přidělení směn (max. pokrytí garancí, férovost, minimum downgradů).
+
+- Node 22 + Express, PostgreSQL (`pg`), bez build kroku (vanilla JS/ES moduly v `public/`)
+- Přihlášení přes podepsanou httpOnly cookie, hesla `bcryptjs`
+- Světlý/tmavý režim, plně responzivní (měsíc jako mřížka 7 sloupců i na mobilu)
+
+## Lokální spuštění
+
+Potřebujete Node 22 a běžící PostgreSQL.
+
+```bash
+npm install
+DATABASE_URL=postgresql://postgres@127.0.0.1:5432/smeny \
+ADMIN_USERNAME=admin ADMIN_PASSWORD=admin123 \
+SESSION_SECRET=dev PORT=3000 npm start
+```
+
+Aplikace běží na <http://localhost:3000>. Schéma databáze se vytvoří automaticky při startu
+a pokud v databázi ještě není žádný admin, vytvoří se z `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+
+| Proměnná | Popis |
+|---|---|
+| `DATABASE_URL` | připojení k PostgreSQL (mimo localhost se zapne SSL) |
+| `SESSION_SECRET` | tajný klíč pro podpis přihlašovací cookie |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | výchozí admin (jen při prvním startu) |
+| `PORT` | port serveru (výchozí 3000) |
+
+Testy reorganizačního algoritmu: `npm test`.
+
+## První kroky
+
+1. Přihlaste se jako administrátor.
+2. **Generování směn** → přidejte typy směn (např. `2K 5:30`, `3K 8:00`, `4K 5:00`), vyplňte
+   hromadné garance (všechny dny / po dnech v týdnu) a klikněte **Vygenerovat**. Jednotlivé dny lze upravit.
+3. **Kurýři** → přidejte kurýry; každý dostane unikátní 5místné ID.
+4. Volba pro měsíc M+1 je otevřena 1.–7. dne měsíce M (Europe/Prague). Pro testování ji otevřete
+   v **Nastavení → Ručně otevřít volbu**.
+5. Kurýr se přihlásí jménem + ID, v kalendáři klikne na den a zvolí jednu směnu; nastaví
+   „Kolik směn chci reálně odjet“.
+6. Admin v Kalendáři spustí **Reorganizace**, přepíná **Původní ↔ Reorganizované**, upravuje
+   přidělení v detailu dne a tlačítkem **Zveřejnit kurýrům** zpřístupní rozpis kurýrům.
+
+## Nasazení na Render
+
+1. Nahrajte repozitář na GitHub.
+2. Na [Render](https://render.com) zvolte **New → Blueprint** a vyberte repozitář – `render.yaml`
+   vytvoří free web service a free PostgreSQL a propojí `DATABASE_URL`.
+3. `SESSION_SECRET` a `ADMIN_PASSWORD` se vygenerují automaticky; heslo admina najdete
+   v **Environment** webové služby (po přihlášení ho změňte v Nastavení).
+4. Health check: `/healthz`.
+
+Pozn.: free web service na Renderu po nečinnosti usíná (první požadavek trvá déle) a free
+databáze má omezenou životnost – pro ostrý provoz zvolte placený plán databáze.
+
+## Reorganizace – jak funguje
+
+Modul `src/reorg.js`. Celý měsíc se řeší jako **min-cost max-flow**:
+
+```
+S → kurýr        (j-tá směna kurýra: kapacita 1, cena ~ j / cíl, cíl = min(navolené, kýžené))
+kurýr → (kurýr, den)          kapacita 1   (max 1 směna denně, jen dny s preferencí)
+(kurýr, den) → slot(den, typ)  jen typy s K ≤ K preference (nikdy upgrade), cena = penalizace změny
+slot(den, typ) → T            kapacita = garance
+```
+
+Successive shortest paths (Dijkstra s potenciály) najde maximální tok (= maximální pokrytí
+garancí) s minimální cenou. Konvexní ceny na hranách S→kurýr vyrovnávají poměr
+přidělené/cíl mezi kurýry; penalizace downgradů jsou řádově menší (férovost má přednost)
+a preferují menší skok v K a podobný čas nástupu. Nakonec lokální výměny v rámci dne
+vyrovnají počty downgradů mezi kurýry. Výsledek je deterministický; 100 kurýrů × 31 dní
+se spočítá za zlomek sekundy.
+
+## API (přehled)
+
+- `POST /api/login` `{type:"admin",username,password}` / `{type:"courier",name,code}`, `POST /api/logout`, `GET /api/me`
+- `GET /api/month/:YYYY-MM` – data měsíce (kurýr vidí jen agregace + své volby)
+- Kurýr: `PUT /api/my/pref` `{month,day,shiftTypeId|null}`, `PUT /api/my/desired` `{month,count|null}`
+- Admin (`/api/admin/...`): `shift-types` (GET/POST/PATCH/DELETE), `caps/:ym` (GET/PUT),
+  `caps/:ym/generate` (POST), `couriers` (GET/POST/PATCH/DELETE), `reorg/:ym` (POST),
+  `reorg/:ym/publish` (POST), `assignments/:ym` (PUT), `settings` (GET), `settings/override` (PUT), `password` (POST)
+- `GET /healthz`

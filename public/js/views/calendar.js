@@ -1,0 +1,496 @@
+import { icon } from '../icons.js';
+import { api, esc, toast, sheet, confirmDialog, loaderOverlay, sleep, monthTitle, addMonths, fmtDate, dayTitle, WD_SHORT, plural, kClass } from '../ui.js';
+import { setMonth } from '../app.js';
+
+let adminMode = 'orig'; // 'orig' | 'reorg'
+const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+export async function renderCalendar(view, state) {
+  const isAdmin = state.user.role === 'admin';
+  let data = await api(`/month/${state.month}`);
+  if (data.month !== state.month) return;
+
+  const typeById = () => new Map(data.types.map(t => [t.id, t]));
+
+  /* ---------- pomocné výpočty ---------- */
+  function assignedByDay() {
+    const m = {};
+    for (const a of data.assignments || []) ((m[a.day] ||= {})[a.typeId] ||= []).push(a.courierId);
+    return m;
+  }
+  function prefsByDay() {
+    const m = {};
+    for (const p of data.prefs || []) ((m[p.day] ||= {})[p.typeId] ||= []).push(p.courierId);
+    return m;
+  }
+
+  /* ---------- hlavička ---------- */
+  function statusPill() {
+    const s = data.status;
+    if (s.state === 'open') return `<span class="pill pill-green">${icon('unlock', 14)}${s.override ? 'Volba ručně otevřena' : `Volba otevřena do ${fmtDate(s.closesOn)}`}</span>`;
+    if (s.state === 'notyet') return `<span class="pill pill-gray">${icon('clock', 14)}Volba se otevře ${fmtDate(s.opensOn)}</span>`;
+    return `<span class="pill pill-gray">${icon('lock', 14)}Volba uzavřena</span>`;
+  }
+
+  function headerHtml() {
+    return `
+      <div class="month-head">
+        <button class="icon-btn round" id="prev" aria-label="Předchozí měsíc">${icon('chevronLeft', 20)}</button>
+        <div class="month-title">
+          <h1>${monthTitle(data.month)}</h1>
+          <div class="month-status">${statusPill()}${!isAdmin && data.published ? `<span class="pill pill-blue">${icon('check', 14)}Rozpis zveřejněn</span>` : ''}</div>
+        </div>
+        <button class="icon-btn round" id="next" aria-label="Další měsíc">${icon('chevronRight', 20)}</button>
+      </div>`;
+  }
+
+  /* ---------- kurýr: kýžený počet ---------- */
+  function courierPanel() {
+    const selected = Object.keys(data.mine).length;
+    const value = data.desired ?? selected;
+    const open = data.status.state === 'open';
+    const capsAny = Object.keys(data.caps).length > 0;
+    const assignedN = Object.keys(data.assigned || {}).length;
+    return `
+      <section class="card desired-card">
+        <div class="desired-stats">
+          <div class="stat-mini"><span class="stat-num">${selected}</span><span class="stat-lbl">${plural(selected, 'navolená směna', 'navolené směny', 'navolených směn')}</span></div>
+          ${data.published ? `<div class="stat-mini"><span class="stat-num accent">${assignedN}</span><span class="stat-lbl">${plural(assignedN, 'přidělená', 'přidělené', 'přidělených')}</span></div>` : ''}
+        </div>
+        <div class="desired-ctl">
+          <div class="desired-label">
+            <span class="lbl-strong">Kolik směn chci reálně odjet</span>
+            <span class="muted small">${data.desired === null ? 'Výchozí = počet navolených' : value > selected ? `Více než navoleno – počítá se max. ${selected}` : 'Vlastní počet'}</span>
+          </div>
+          <div class="stepper" role="group" aria-label="Kolik směn chci reálně odjet">
+            <button class="icon-btn" data-step="-1" aria-label="Ubrat" ${!open || value <= 0 ? 'disabled' : ''}>${icon('minus', 18)}</button>
+            <output aria-live="polite">${value}</output>
+            <button class="icon-btn" data-step="1" aria-label="Přidat" ${!open || value >= 31 ? 'disabled' : ''}>${icon('plus', 18)}</button>
+          </div>
+          ${data.desired !== null && open ? `<button class="link-btn" id="desired-reset">Výchozí</button>` : ''}
+        </div>
+      </section>
+      ${!capsAny ? `<div class="notice">${icon('info', 18)}<span>Směny pro tento měsíc zatím nebyly vypsány.</span></div>` : ''}
+      ${data.status.state !== 'open' && capsAny ? `<div class="notice">${icon('lock', 18)}<span>${data.status.state === 'notyet' ? `Výběr bude možný od ${fmtDate(data.status.opensOn)}.` : 'Výběr pro tento měsíc je uzavřený – zobrazení je jen ke čtení.'}</span></div>` : ''}`;
+  }
+
+  /* ---------- admin: akce + souhrn ---------- */
+  function adminPanel() {
+    const has = !!data.run;
+    const mode = has ? adminMode : 'orig';
+    const st = mode === 'reorg' ? data.stats : null;
+    const o = data.original;
+    const capsTotal = o.capsTotal;
+    const prefsTotal = o.prefsTotal;
+    const cards = mode === 'reorg' && st ? [
+      ['Pokrytí garancí', `${Math.round(st.coverage * 100)} %`, `${st.covered} z ${st.capsTotal}`, st.coverage >= 0.999 ? 'good' : ''],
+      ['Přiděleno směn', st.assigned, `z ${st.prefsTotal} preferencí`, ''],
+      ['Downgrady', st.downgrades, `${st.perCourier.filter(p => p.downgrades > 0).length} ${plural(st.perCourier.filter(p => p.downgrades > 0).length, 'kurýr', 'kurýři', 'kurýrů')}`, st.downgrades ? 'warn' : ''],
+      ['Bez směny', st.perCourier.filter(p => p.selected > 0 && p.assigned === 0).length, 'kurýrů s preferencí', ''],
+    ] : [
+      ['Garance', capsTotal, 'směn v měsíci', ''],
+      ['Preference', prefsTotal, `${o.perCourier.length} ${plural(o.perCourier.length, 'kurýr', 'kurýři', 'kurýrů')}`, ''],
+      ['Převis', Math.max(0, prefsTotal - capsTotal), prefsTotal > capsTotal ? 'víc zájmu než garancí' : 'bez převisu', prefsTotal > capsTotal ? 'warn' : ''],
+      ['Naplnění', capsTotal ? `${Math.round(Math.min(prefsTotal, capsTotal) / capsTotal * 100)} %` : '–', 'max. teoretické', ''],
+    ];
+    return `
+      <div class="admin-bar">
+        <div class="admin-actions">
+          <button class="btn btn-primary" id="reorg">${icon('sparkles', 18)}Reorganizace</button>
+          <button class="btn btn-secondary" id="giriton">${icon('send', 18)}Giriton</button>
+        </div>
+        ${has ? `
+        <div class="admin-right">
+          <div class="segmented" role="tablist" aria-label="Zobrazení">
+            <button role="tab" data-view="orig" class="${mode === 'orig' ? 'active' : ''}" aria-selected="${mode === 'orig'}">Původní</button>
+            <button role="tab" data-view="reorg" class="${mode === 'reorg' ? 'active' : ''}" aria-selected="${mode === 'reorg'}">Reorganizované</button>
+          </div>
+          <button class="btn ${data.run.published ? 'btn-tinted-green' : 'btn-secondary'}" id="publish" title="${data.run.published ? 'Skrýt rozpis kurýrům' : 'Zveřejnit rozpis kurýrům'}">
+            ${icon(data.run.published ? 'check' : 'eye', 18)}${data.run.published ? 'Zveřejněno' : 'Zveřejnit kurýrům'}
+          </button>
+        </div>` : ''}
+      </div>
+      <div class="stat-grid">
+        ${cards.map(([l, v, s, cls]) => `<div class="stat card ${cls}"><span class="stat-lbl">${l}</span><span class="stat-num">${v}</span><span class="stat-sub">${s}</span></div>`).join('')}
+      </div>`;
+  }
+
+  /* ---------- kalendář ---------- */
+  function cellHtml(day, aByDay, pByDay, tmap) {
+    const caps = data.caps[day] || {};
+    const capT = sum(caps);
+    const isToday = state.today === `${data.month}-${String(day).padStart(2, '0')}`;
+    const wd = (data.firstWeekday + day - 1) % 7;
+    let inner = '', cls = '';
+    if (!isAdmin) {
+      const pref = tmap.get(data.mine[day]);
+      const asg = tmap.get(data.assigned?.[day]);
+      if (data.published && asg) {
+        cls = `has-asg ${kClass(asg.k)}`;
+        inner = `<span class="cell-chip filled ${kClass(asg.k)}">${icon('check', 12)}<b>${asg.k}K</b><i> ${esc(asg.label.split(' ')[1])}</i></span>`;
+        if (pref && pref.id !== asg.id) inner += `<span class="cell-note">chtěl(a) ${esc(pref.label)}</span>`;
+      } else if (pref) {
+        cls = 'has-pref';
+        inner = `<span class="cell-chip ${kClass(pref.k)}"><b>${pref.k}K</b><i> ${esc(pref.label.split(' ')[1])}</i></span>`;
+        if (data.published) inner += `<span class="cell-note">nepřiděleno</span>`;
+      } else if (capT > 0) {
+        inner = `<span class="cell-free">${capT} ${plural(capT, 'směna', 'směny', 'směn')}</span>`;
+      }
+      if (!capT && !pref) cls += ' no-shifts';
+    } else {
+      const reorg = data.run && adminMode === 'reorg';
+      const src = reorg ? aByDay : pByDay;
+      const row = src[day] || {};
+      const n = Object.values(row).reduce((a, l) => a + l.length, 0);
+      if (capT > 0 || n > 0) {
+        const pct = capT ? Math.min(100, Math.round(n / capT * 100)) : 100;
+        const over = n > capT;
+        const tids = [...new Set([...Object.keys(caps), ...Object.keys(row)].map(Number))].sort((a, b) => {
+          const A = tmap.get(a), B = tmap.get(b); return A.k - B.k || A.startMin - B.startMin;
+        });
+        inner = `
+          <div class="cell-ratio ${over ? 'over' : n === capT && capT ? 'full' : ''}"><b>${n}</b><span>/${capT}</span></div>
+          <div class="cell-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>
+          <ul class="cell-types">${tids.map(t => {
+            const ty = tmap.get(t); const c = caps[t] || 0; const k = (row[t] || []).length;
+            return `<li class="${kClass(ty.k)}"><i></i><span>${ty.k}K ${esc(ty.label.split(' ')[1])}</span><b class="${k > c ? 'over' : ''}">${k}/${c}</b></li>`;
+          }).join('')}</ul>`;
+      } else cls = 'no-shifts';
+    }
+    const label = `${day}. ${WD_SHORT[wd]}`;
+    return `<button class="cell ${cls} ${isToday ? 'today' : ''} ${wd >= 5 ? 'weekend' : ''}" data-day="${day}" aria-label="${label}">
+      <span class="cell-day">${day}</span>${inner}</button>`;
+  }
+
+  function gridHtml() {
+    const tmap = typeById();
+    const aByDay = assignedByDay(), pByDay = prefsByDay();
+    let cells = '';
+    for (let i = 0; i < data.firstWeekday; i++) cells += '<div class="cell blank" aria-hidden="true"></div>';
+    for (let d = 1; d <= data.days; d++) cells += cellHtml(d, aByDay, pByDay, tmap);
+    const trailing = (7 - ((data.firstWeekday + data.days) % 7)) % 7;
+    for (let i = 0; i < trailing; i++) cells += '<div class="cell blank" aria-hidden="true"></div>';
+    return `
+      <div class="cal card ${isAdmin ? 'cal-admin' : 'cal-courier'}">
+        <div class="cal-head">${WD_SHORT.map((w, i) => `<div class="${i >= 5 ? 'weekend' : ''}">${w}</div>`).join('')}</div>
+        <div class="cal-grid">${cells}</div>
+      </div>
+      ${legendHtml()}`;
+  }
+
+  function legendHtml() {
+    const ks = [...new Set(data.types.map(t => t.k))].sort((a, b) => a - b);
+    if (!ks.length) return '';
+    return `<div class="legend">${ks.map(k => `<span class="legend-item ${kClass(k)}"><i></i>${k}K</span>`).join('')}
+      ${!isAdmin ? `<span class="legend-sep"></span><span class="legend-item lg-pref"><i></i>zvoleno</span>${data.published ? '<span class="legend-item lg-asg"><i></i>přiděleno</span>' : ''}` : ''}
+      ${isAdmin ? `<span class="legend-sep"></span><span class="muted small">${data.run && adminMode === 'reorg' ? 'přiděleno / garance' : 'zvoleno / garance'}</span>` : ''}</div>`;
+  }
+
+  /* ---------- graf per kurýr ---------- */
+  function chartHtml() {
+    if (!isAdmin || !data.run || adminMode !== 'reorg') return '';
+    const names = new Map(data.couriers.map(c => [c.id, c.name]));
+    const rows = data.stats.perCourier.filter(p => p.selected > 0 || p.assigned > 0)
+      .map(p => ({ ...p, name: names.get(p.courierId) || `#${p.courierId}` }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+    if (!rows.length) return `<section class="card chart-card"><h2>Přidělení po kurýrech</h2><p class="muted">Žádné preference.</p></section>`;
+    const max = Math.max(1, ...rows.map(r => Math.max(r.selected, r.assigned, r.desired)));
+    const ticks = niceTicks(max);
+    const w = (v) => `${(v / ticks[ticks.length - 1] * 100).toFixed(2)}%`;
+    return `
+      <section class="card chart-card">
+        <div class="chart-head">
+          <h2>${icon('chart', 20)}Přidělení po kurýrech</h2>
+          <div class="chart-legend">
+            <span><i class="sw sw-sel"></i>Navolené</span>
+            <span><i class="sw sw-asg"></i>Přidělené</span>
+            <span><i class="sw sw-des"></i>Kýžené</span>
+          </div>
+        </div>
+        <div class="chart" role="table" aria-label="Graf přidělení po kurýrech">
+          <div class="chart-row chart-axis" role="row" aria-hidden="true">
+            <div class="chart-name"></div>
+            <div class="chart-bars">${ticks.map(t => `<span style="left:${w(t)}">${t}</span>`).join('')}</div>
+            <div class="chart-meta">Downgrady</div>
+          </div>
+          ${rows.map(r => `
+          <div class="chart-row" role="row">
+            <div class="chart-name" role="rowheader" title="${esc(r.name)}">${esc(r.name)}</div>
+            <div class="chart-bars" role="cell" aria-label="Navolené ${r.selected}, přidělené ${r.assigned}, kýžené ${r.desired}">
+              ${ticks.map(t => `<i class="grid-line" style="left:${w(t)}"></i>`).join('')}
+              <div class="bar bar-sel" style="width:${w(r.selected)}"><span>${r.selected}</span></div>
+              <div class="bar bar-asg ${r.target && r.assigned >= r.target ? 'met' : ''}" style="width:${w(r.assigned)}"><span>${r.assigned}</span></div>
+              <div class="bar bar-des" style="width:${w(r.desired)}"><span>${r.desired}</span></div>
+            </div>
+            <div class="chart-meta" role="cell">
+              <span class="dg ${r.downgrades ? 'has' : ''}" title="Počet downgradů">${r.downgrades ? `${icon('arrowDown', 13)}${r.downgrades}` : '–'}</span>
+              <span class="ratio" title="Přiděleno / min(navolené, kýžené)">${r.target ? Math.round(r.assigned / r.target * 100) + ' %' : '–'}</span>
+            </div>
+          </div>`).join('')}
+        </div>
+      </section>`;
+  }
+
+  /* ---------- vykreslení ---------- */
+  function draw() {
+    view.innerHTML = `
+      <div class="page cal-page">
+        ${headerHtml()}
+        ${isAdmin ? adminPanel() : courierPanel()}
+        ${gridHtml()}
+        ${chartHtml()}
+      </div>`;
+    bind();
+  }
+
+  async function changeMonth(delta) {
+    setMonth(addMonths(data.month, delta));
+    view.querySelector('.cal')?.classList.add('loading');
+    try {
+      const d = await api(`/month/${state.month}`);
+      if (d.month !== state.month) return;
+      data = d;
+      draw();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  function bind() {
+    view.querySelector('#prev').addEventListener('click', () => changeMonth(-1));
+    view.querySelector('#next').addEventListener('click', () => changeMonth(1));
+    view.querySelectorAll('.cell[data-day]').forEach(c => c.addEventListener('click', () => openDaySheet(Number(c.dataset.day))));
+    if (!isAdmin) {
+      view.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
+        const selected = Object.keys(data.mine).length;
+        const cur = data.desired ?? selected;
+        saveDesired(Math.max(0, Math.min(31, cur + Number(b.dataset.step))));
+      }));
+      view.querySelector('#desired-reset')?.addEventListener('click', () => saveDesired(null));
+    } else {
+      view.querySelector('#giriton').addEventListener('click', () => toast('Odeslání do Giritonu bude brzy dostupné', 'info'));
+      view.querySelector('#reorg').addEventListener('click', runReorg);
+      view.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { adminMode = b.dataset.view; draw(); }));
+      view.querySelector('#publish')?.addEventListener('click', togglePublish);
+    }
+  }
+
+  let desiredTimer = null, desiredSeq = 0;
+  function saveDesired(v) {
+    data.desired = v; draw();
+    clearTimeout(desiredTimer);
+    const seq = ++desiredSeq;
+    desiredTimer = setTimeout(async () => {
+      try {
+        const d = await api('/my/desired', { method: 'PUT', body: { month: data.month, count: v } });
+        if (seq === desiredSeq && d.month === data.month) { data = d; draw(); toast('Uloženo', 'success', 1400); }
+      } catch (e) { toast(e.message, 'error'); }
+    }, 450);
+  }
+
+  async function runReorg() {
+    if (!Object.keys(data.caps).length) { toast('Pro tento měsíc nejsou vygenerované garance', 'error'); return; }
+    if (data.run) {
+      const ok = await confirmDialog({ title: 'Spustit reorganizaci znovu?', text: 'Současný výsledek včetně ručních úprav bude přepsán a zveřejnění zrušeno.', ok: 'Přepsat výsledek', danger: true });
+      if (!ok) return;
+    }
+    const ov = loaderOverlay('Probíhá reorganizace', 'Počítám nejlepší rozložení směn podle garancí, férovosti a downgradů…');
+    const t0 = Date.now();
+    try {
+      const d = await api(`/admin/reorg/${data.month}`, { method: 'POST' });
+      const rest = 1100 - (Date.now() - t0);
+      if (rest > 0) await sleep(rest);
+      data = d; adminMode = 'reorg';
+      ov.close(); draw();
+      toast(`Hotovo – pokrytí ${Math.round(d.stats.coverage * 100)} %`, 'success');
+    } catch (e) { ov.close(); toast(e.message, 'error'); }
+  }
+
+  async function togglePublish() {
+    const pub = !data.run.published;
+    if (!pub) {
+      const ok = await confirmDialog({ title: 'Skrýt rozpis kurýrům?', text: 'Kurýři přestanou vidět přidělené směny.', ok: 'Skrýt' });
+      if (!ok) return;
+    }
+    try {
+      data = await api(`/admin/reorg/${data.month}/publish`, { method: 'POST', body: { published: pub } });
+      draw();
+      toast(pub ? 'Rozpis zveřejněn kurýrům' : 'Rozpis skryt', 'success');
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  /* ---------- detail dne ---------- */
+  function openDaySheet(day) {
+    const title = dayTitle(data.month, day, data.firstWeekday);
+    const s = sheet({ title: esc(title), subtitle: '', body: '' });
+    const refresh = () => {
+      const tmap = typeById();
+      if (!isAdmin) s.body.innerHTML = courierDayBody(day, tmap);
+      else if (data.run && adminMode === 'reorg') s.body.innerHTML = adminReorgDayBody(day, tmap);
+      else s.body.innerHTML = adminOrigDayBody(day, tmap);
+      const sub = s.el.querySelector('.sheet-sub') || (() => { const p = document.createElement('p'); p.className = 'sheet-sub'; s.el.querySelector('.sheet-head > div').appendChild(p); return p; })();
+      const capT = sum(data.caps[day]);
+      sub.textContent = capT ? `Garance celkem: ${capT}` : 'Žádné vypsané směny';
+      bindDay(day, s, refresh);
+    };
+    refresh();
+  }
+
+  function courierDayBody(day, tmap) {
+    const caps = data.caps[day] || {};
+    const counts = data.prefCounts[day] || {};
+    const mine = data.mine[day];
+    const open = data.status.state === 'open';
+    const tids = Object.keys(caps).map(Number).map(id => tmap.get(id)).filter(Boolean).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
+    const asg = data.published ? tmap.get(data.assigned[day]) : null;
+    let html = '';
+    if (data.published) {
+      html += asg
+        ? `<div class="result-banner ${kClass(asg.k)}">${icon('check', 20)}<div><b>Přidělená směna: ${esc(asg.label)}</b>${mine && mine !== asg.id ? `<span>Zvolil(a) jsi ${esc(tmap.get(mine)?.label || '')}</span>` : ''}</div></div>`
+        : `<div class="result-banner neutral">${icon('info', 20)}<div><b>${mine ? 'Tento den ti směna nebyla přidělena' : 'Tento den nemáš směnu'}</b></div></div>`;
+    }
+    if (!tids.length) return html + `<div class="empty-sm">${icon('calendar', 28)}<p>Na tento den nejsou vypsané žádné směny.</p></div>`;
+    if (!open) html += `<p class="muted small sheet-note">${icon('lock', 14)} Volba je ${data.status.state === 'notyet' ? 'zatím neotevřená' : 'uzavřená'} – jen ke čtení.</p>`;
+    html += `<div class="options" role="radiogroup" aria-label="Preferovaná směna">`;
+    for (const t of tids) {
+      const c = caps[t.id] || 0;
+      const n = counts[t.id] || 0;
+      const sel = mine === t.id;
+      const over = n - c;
+      const pct = Math.min(100, c ? (n / c) * 100 : 100);
+      html += `
+        <button class="option ${sel ? 'selected' : ''} ${kClass(t.k)}" role="radio" aria-checked="${sel}" data-pick="${t.id}" ${open ? '' : 'disabled'}>
+          <span class="opt-k">${t.k}K</span>
+          <span class="opt-main">
+            <span class="opt-title">${esc(t.label)}</span>
+            <span class="opt-sub">Garance ${c} · zvoleno ${n}${over > 0 ? ` · <span class="over">převis +${over}</span>` : ''}</span>
+            <span class="opt-bar ${over > 0 ? 'over' : ''}"><span style="width:${pct}%"></span></span>
+          </span>
+          <span class="opt-radio" aria-hidden="true">${sel ? icon('check', 16) : ''}</span>
+        </button>`;
+    }
+    html += `
+        <button class="option none ${!mine ? 'selected' : ''}" role="radio" aria-checked="${!mine}" data-pick="" ${open ? '' : 'disabled'}>
+          <span class="opt-k">–</span>
+          <span class="opt-main"><span class="opt-title">Nechci jezdit</span><span class="opt-sub">Tento den bez směny</span></span>
+          <span class="opt-radio" aria-hidden="true">${!mine ? icon('check', 16) : ''}</span>
+        </button>
+      </div>
+      <p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu. Při převisu rozhodne reorganizace.</p>`;
+    return html;
+  }
+
+  function adminOrigDayBody(day, tmap) {
+    const caps = data.caps[day] || {};
+    const p = prefsByDay()[day] || {};
+    const names = new Map(data.couriers.map(c => [c.id, c.name]));
+    const tids = [...new Set([...Object.keys(caps), ...Object.keys(p)].map(Number))].map(id => tmap.get(id)).filter(Boolean).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
+    if (!tids.length) return `<div class="empty-sm">${icon('calendar', 28)}<p>Na tento den nejsou vypsané směny ani preference.</p></div>`;
+    return `<div class="type-list">${tids.map(t => {
+      const list = (p[t.id] || []).map(id => names.get(id) || `#${id}`).sort((a, b) => a.localeCompare(b, 'cs'));
+      const c = caps[t.id] || 0;
+      return `<section class="type-block ${kClass(t.k)}">
+        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${list.length > c ? 'over' : ''}">${list.length} / ${c}</span></header>
+        ${list.length ? `<ul class="people">${list.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="muted small">Nikdo nezvolil</p>'}
+      </section>`;
+    }).join('')}</div>`;
+  }
+
+  function adminReorgDayBody(day, tmap) {
+    const caps = data.caps[day] || {};
+    const a = assignedByDay()[day] || {};
+    const names = new Map(data.couriers.map(c => [c.id, c.name]));
+    const prefOf = new Map((data.prefs || []).filter(x => x.day === day).map(x => [x.courierId, x.typeId]));
+    const manual = new Set((data.assignments || []).filter(x => x.day === day && x.manual).map(x => x.courierId));
+    const assigned = new Set(Object.values(a).flat());
+    const tids = [...new Set([...Object.keys(caps), ...Object.keys(a)].map(Number))].map(id => tmap.get(id)).filter(Boolean).sort((x, y) => x.k - y.k || x.startMin - y.startMin);
+    let html = `<div class="type-list">`;
+    for (const t of tids) {
+      const list = (a[t.id] || []).map(id => ({ id, name: names.get(id) || `#${id}` })).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
+      const c = caps[t.id] || 0;
+      html += `<section class="type-block ${kClass(t.k)}">
+        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${list.length > c ? 'over' : list.length === c ? 'full' : ''}">${list.length} / ${c}</span></header>
+        ${list.length ? `<ul class="people editable">${list.map(p => {
+          const pt = tmap.get(prefOf.get(p.id));
+          const dg = pt && pt.k > t.k, ch = pt && !dg && pt.id !== t.id;
+          return `<li><span class="pname">${esc(p.name)}</span>
+            ${dg ? `<span class="tag tag-warn" title="Downgrade">${icon('arrowDown', 12)}chtěl(a) ${esc(pt.label)}</span>` : ''}
+            ${ch ? `<span class="tag" title="Změna času">chtěl(a) ${esc(pt.label)}</span>` : ''}
+            ${!pt ? `<span class="tag">bez preference</span>` : ''}
+            ${manual.has(p.id) ? `<span class="tag tag-blue">ručně</span>` : ''}
+            <button class="icon-btn sm danger" data-remove="${p.id}" aria-label="Odebrat ${esc(p.name)}">${icon('close', 16)}</button></li>`;
+        }).join('')}</ul>` : '<p class="muted small">Nikdo nepřidělen</p>'}
+      </section>`;
+    }
+    html += `</div>`;
+    // nepřidělení s preferencí
+    const unassigned = [...prefOf.entries()].filter(([cid]) => !assigned.has(cid)).map(([cid, tid]) => ({ id: cid, name: names.get(cid) || `#${cid}`, pref: tmap.get(tid) })).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
+    const others = data.couriers.filter(c => c.active && !assigned.has(c.id) && !prefOf.has(c.id)).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
+    const typeOpts = Object.keys(caps).map(Number).map(id => tmap.get(id)).filter(Boolean).sort((x, y) => x.k - y.k || x.startMin - y.startMin);
+    html += `<section class="add-block">
+      <h3>Nepřidělení s preferencí <span class="count">${unassigned.length}</span></h3>
+      ${unassigned.length ? `<ul class="people">${unassigned.map(u => `<li><span class="pname">${esc(u.name)}</span><span class="chip sm ${kClass(u.pref?.k || 2)}">${esc(u.pref?.label || '')}</span></li>`).join('')}</ul>` : '<p class="muted small">Všichni se svou preferencí mají směnu.</p>'}
+      ${typeOpts.length ? `
+      <h3>Přidat kurýra ke směně</h3>
+      <div class="add-form">
+        <select id="add-courier" aria-label="Kurýr">
+          <option value="">Vyberte kurýra…</option>
+          ${unassigned.length ? `<optgroup label="S preferencí na tento den">${unassigned.map(u => `<option value="${u.id}" data-pref="${u.pref?.id || ''}">${esc(u.name)} (${esc(u.pref?.label || '')})</option>`).join('')}</optgroup>` : ''}
+          ${others.length ? `<optgroup label="Ostatní aktivní">${others.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>` : ''}
+        </select>
+        <select id="add-type" aria-label="Směna">${typeOpts.map(t => `<option value="${t.id}">${esc(t.label)} (${(a[t.id] || []).length}/${caps[t.id]})</option>`).join('')}</select>
+        <button class="btn btn-primary" id="add-btn">${icon('plus', 18)}Přidat</button>
+      </div>` : ''}
+    </section>`;
+    return html;
+  }
+
+  function bindDay(day, s, refresh) {
+    s.body.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', async () => {
+      const tid = b.dataset.pick ? Number(b.dataset.pick) : null;
+      if ((data.mine[day] ?? null) === tid) return;
+      s.body.querySelectorAll('[data-pick]').forEach(x => { x.classList.toggle('selected', x === b); x.setAttribute('aria-checked', x === b); });
+      try {
+        const d = await api('/my/pref', { method: 'PUT', body: { month: data.month, day, shiftTypeId: tid } });
+        data = d; draw(); refresh();
+        toast(tid ? 'Směna zvolena' : 'Volba zrušena', 'success', 1400);
+      } catch (e) { toast(e.message, 'error'); refresh(); }
+    }));
+    s.body.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        data = await api(`/admin/assignments/${data.month}`, { method: 'PUT', body: { day, courierId: Number(b.dataset.remove), shiftTypeId: null } });
+        draw(); refresh(); toast('Kurýr odebrán ze směny', 'success', 1600);
+      } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+    }));
+    const sel = s.body.querySelector('#add-courier');
+    sel?.addEventListener('change', () => {
+      const pref = sel.selectedOptions[0]?.dataset.pref;
+      const tsel = s.body.querySelector('#add-type');
+      if (pref && tsel.querySelector(`option[value="${pref}"]`)) tsel.value = pref;
+    });
+    s.body.querySelector('#add-btn')?.addEventListener('click', async () => {
+      const cid = Number(sel.value), tid = Number(s.body.querySelector('#add-type').value);
+      if (!cid) { toast('Vyberte kurýra', 'error'); sel.focus(); return; }
+      const tmap = typeById();
+      const prefT = tmap.get((data.prefs || []).find(p => p.day === day && p.courierId === cid)?.typeId);
+      if (prefT && tmap.get(tid).k > prefT.k) {
+        const ok = await confirmDialog({ title: 'Upgrade směny', text: `Kurýr chtěl ${esc(prefT.label)}. Opravdu přidělit vyšší počet kol?`, ok: 'Přidělit' });
+        if (!ok) return;
+      }
+      try {
+        data = await api(`/admin/assignments/${data.month}`, { method: 'PUT', body: { day, courierId: cid, shiftTypeId: tid } });
+        draw(); refresh(); toast('Kurýr přidán ke směně', 'success', 1600);
+      } catch (e) { toast(e.message, 'error'); }
+    });
+  }
+
+  draw();
+}
+
+function niceTicks(max) {
+  const steps = [1, 2, 5, 10, 20, 50];
+  let step = steps.find(s => max / s <= 6) || 50;
+  const top = Math.ceil(max / step) * step;
+  const out = [];
+  for (let v = 0; v <= top; v += step) out.push(v);
+  return out;
+}

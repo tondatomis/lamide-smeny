@@ -445,7 +445,7 @@ export async function renderCalendar(view, state) {
     const names = new Map(data.couriers.map(c => [c.id, c.name]));
     const tids = [...new Set([...Object.keys(caps), ...Object.keys(p)].map(Number))].map(id => tmap.get(id)).filter(Boolean).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
     if (!tids.length) return `<div class="empty-sm">${icon('calendar', 28)}<p>Na tento den nejsou vypsané směny ani preference.</p></div>`;
-    return `<div class="type-list">${tids.map(t => {
+    return `<div class="type-list-head"><span>Směna</span><span>zvoleno / garance</span></div><div class="type-list">${tids.map(t => {
       const list = (p[t.id] || []).map(id => names.get(id) || `#${id}`).sort((a, b) => a.localeCompare(b, 'cs'));
       const c = caps[t.id] || 0;
       return `<section class="type-block ${kClass(t.k)}">
@@ -463,7 +463,7 @@ export async function renderCalendar(view, state) {
     const manual = new Set((data.assignments || []).filter(x => x.day === day && x.manual).map(x => x.courierId));
     const assigned = new Set(Object.values(a).flat());
     const tids = [...new Set([...Object.keys(caps), ...Object.keys(a)].map(Number))].map(id => tmap.get(id)).filter(Boolean).sort((x, y) => x.k - y.k || x.startMin - y.startMin);
-    let html = `<div class="type-list">`;
+    let html = `<div class="type-list-head"><span>Směna</span><span>přiděleno / garance</span></div><div class="type-list">`;
     for (const t of tids) {
       const list = (a[t.id] || []).map(id => ({ id, name: names.get(id) || `#${id}` })).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
       const c = caps[t.id] || 0;
@@ -485,10 +485,19 @@ export async function renderCalendar(view, state) {
     // nepřidělení s preferencí
     const unassigned = [...prefOf.entries()].filter(([cid]) => !assigned.has(cid)).map(([cid, tid]) => ({ id: cid, name: names.get(cid) || `#${cid}`, pref: tmap.get(tid) })).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
     const others = data.couriers.filter(c => c.active && !assigned.has(c.id) && !prefOf.has(c.id)).sort((x, y) => x.name.localeCompare(y.name, 'cs'));
+    // proč kurýr směnu nedostal: splněný kýžený počet, nebo plno ve všech přípustných směnách (stejné nebo nižší K)
+    const perC = new Map((data.stats?.perCourier || []).map(p => [p.courierId, p]));
+    const reasonTag = (u) => {
+      const pc = perC.get(u.id);
+      if (pc && pc.target > 0 && pc.assigned >= pc.target) return `<span class="tag" title="Kurýr má tolik směn, kolik chtěl">dosažen kýžený počet ${pc.assigned}/${pc.target}</span>`;
+      const free = Object.keys(caps).map(Number).filter(tid => { const t = tmap.get(tid); return t && u.pref && t.k <= u.pref.k && (a[tid] || []).length < caps[tid]; });
+      if (!free.length) return `<span class="tag" title="Směny stejného nebo nižšího K jsou plně obsazené">plno</span>`;
+      return `<span class="tag tag-warn" title="Ve směně ${esc(free.map(t => tmap.get(t).label).join(', '))} je volné místo">volné místo</span>`;
+    };
     const typeOpts = Object.keys(caps).map(Number).map(id => tmap.get(id)).filter(Boolean).sort((x, y) => x.k - y.k || x.startMin - y.startMin);
     html += `<section class="add-block">
       <h3>Nepřidělení s preferencí <span class="count">${unassigned.length}</span></h3>
-      ${unassigned.length ? `<ul class="people">${unassigned.map(u => `<li><span class="pname">${esc(u.name)}</span><span class="chip sm ${kClass(u.pref?.k || 2)}">${esc(u.pref?.label || '')}</span></li>`).join('')}</ul>` : '<p class="muted small">Všichni se svou preferencí mají směnu.</p>'}
+      ${unassigned.length ? `<ul class="people editable">${unassigned.map(u => `<li><span class="pname">${esc(u.name)}</span><span class="chip sm ${kClass(u.pref?.k || 2)}">${esc(u.pref?.label || '')}</span>${reasonTag(u)}</li>`).join('')}</ul>` : '<p class="muted small">Všichni se svou preferencí mají směnu.</p>'}
       ${typeOpts.length ? `
       <h3>Přidat kurýra ke směně</h3>
       <div class="add-form">

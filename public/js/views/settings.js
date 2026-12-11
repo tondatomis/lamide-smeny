@@ -1,34 +1,44 @@
 import { icon } from '../icons.js';
-import { api, esc, toast, monthTitle, addMonths } from '../ui.js';
+import { api, esc, toast, monthTitle, addMonths, fmtDate } from '../ui.js';
 
 export async function renderSettings(view, state) {
   let s = await api('/admin/settings');
   const curMonth = s.today.slice(0, 7);
 
+  /** Automatické okno volby (stejně jako server): měsíc M je otevřen 1.–7. dne měsíce M−1. */
+  function autoStatus(m) {
+    const prev = addMonths(m, -1);
+    const opensOn = `${prev}-01`, closesOn = `${prev}-07`;
+    if (s.today < opensOn) return { open: false, text: `Automaticky se otevře ${fmtDate(opensOn)}` };
+    if (s.today <= closesOn) return { open: true, text: `Automaticky otevřeno do ${fmtDate(closesOn)}` };
+    return { open: false, text: `Automatické okno skončilo ${fmtDate(closesOn)}` };
+  }
+
   function draw() {
-    const options = Array.from({ length: 16 }, (_, i) => addMonths(curMonth, i - 3));
-    const selectable = options.filter(m => !s.overrides.includes(m));
-    // předvybrat navrhovaný měsíc jen pokud ještě není otevřený, jinak první volitelný
-    const want = state.month || addMonths(curMonth, 1);
-    const suggest = selectable.includes(want) ? want
-      : (selectable.find(m => m >= addMonths(curMonth, 1)) || selectable[0] || '');
+    const months = Array.from({ length: 8 }, (_, i) => addMonths(curMonth, i - 1));
+    for (const m of s.overrides) if (!months.includes(m)) months.push(m);
+    months.sort();
     view.innerHTML = `
       <div class="page narrow">
         <div class="page-head"><div><h1>Nastavení</h1><p class="muted">Okno volby a účet administrátora</p></div></div>
 
         <section class="card section">
-          <div class="section-head"><div><h2>Ruční otevření volby</h2>
-            <p class="muted small">Standardně je měsíc M+1 otevřen k volbě od 1. do 7. dne měsíce M. Zde ho lze otevřít ručně bez ohledu na datum (testování, výjimky).</p></div></div>
-          <form class="inline-form" id="ov-form">
-            <label class="field compact"><span>Měsíc k otevření</span><select name="month" ${selectable.length ? '' : 'disabled'}>${options.map(m => `<option value="${m}" ${m === suggest ? 'selected' : ''} ${s.overrides.includes(m) ? 'disabled' : ''}>${monthTitle(m)}${s.overrides.includes(m) ? ' (už otevřeno)' : ''}</option>`).join('')}</select></label>
-            <button class="btn btn-primary" type="submit" id="ov-btn" ${selectable.length ? '' : 'disabled'}>${icon('unlock', 18)}<span>${suggest ? `Otevřít volbu – ${esc(monthTitle(suggest).toLowerCase())}` : 'Vše už je otevřeno'}</span></button>
-          </form>
-          ${s.overrides.length ? `<ul class="list">${s.overrides.map(m => `
-            <li class="list-row">
-              <span class="avatar green" aria-hidden="true">${icon('unlock', 18)}</span>
-              <div class="list-main"><span class="list-title">${monthTitle(m)}</span><span class="list-sub">Volba otevřena ručně</span></div>
-              <label class="switch" title="Zavřít ruční otevření"><input type="checkbox" checked data-ov="${m}" aria-label="Ručně otevřít volbu pro ${monthTitle(m)}"><span></span></label>
-            </li>`).join('')}</ul>` : `<p class="muted small">${icon('info', 14)} Žádný měsíc není ručně otevřen.</p>`}
+          <div class="section-head"><div><h2>Okno volby</h2>
+            <p class="muted small">Standardně je měsíc M+1 otevřen k volbě od 1. do 7. dne měsíce M. Přepínačem ho lze otevřít ručně bez ohledu na datum (testování, výjimky).</p></div></div>
+          <ul class="list month-list">${months.map(m => {
+            const auto = autoStatus(m);
+            const ov = s.overrides.includes(m);
+            const open = ov || auto.open;
+            return `
+            <li class="list-row ${m === curMonth ? 'current' : ''}">
+              <span class="avatar ${open ? 'green' : 'gray'}" aria-hidden="true">${icon(open ? 'unlock' : 'lock', 18)}</span>
+              <div class="list-main">
+                <span class="list-title">${monthTitle(m)}${m === curMonth ? ' <span class="tag">tento měsíc</span>' : ''}</span>
+                <span class="list-sub">${ov ? '<b class="ov-on">Ručně otevřeno</b> · ' : ''}${esc(auto.text)}</span>
+              </div>
+              <label class="switch" title="${ov ? 'Zrušit ruční otevření' : 'Otevřít volbu ručně'}"><input type="checkbox" ${ov ? 'checked' : ''} data-ov="${m}" aria-label="Ručně otevřít volbu pro ${monthTitle(m)}"><span></span></label>
+            </li>`;
+          }).join('')}</ul>
         </section>
 
         <section class="card section">
@@ -55,16 +65,6 @@ export async function renderSettings(view, state) {
   }
 
   function bind() {
-    view.querySelector('#ov-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const m = new FormData(e.target).get('month');
-      if (!/^\d{4}-\d{2}$/.test(m)) { toast('Vyberte měsíc', 'error'); return; }
-      setOverride(m, true);
-    });
-    const sel = view.querySelector('#ov-form select');
-    sel.addEventListener('change', () => {
-      view.querySelector('#ov-btn span').textContent = `Otevřít volbu – ${monthTitle(sel.value).toLowerCase()}`;
-    });
     view.querySelectorAll('[data-ov]').forEach(c => c.addEventListener('change', () => setOverride(c.dataset.ov, c.checked)));
     view.querySelector('#pw-form').addEventListener('submit', async (e) => {
       e.preventDefault();

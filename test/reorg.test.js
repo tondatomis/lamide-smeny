@@ -33,7 +33,7 @@ function maxCoverage(input) {
     for (const p of ps) {
       const cd = node(); add(cn, cd, 1);
       const pk = typeById.get(p.typeId).k;
-      for (const [t, c] of Object.entries(input.caps[p.day] || {})) if (c > 0 && typeById.get(Number(t)).k <= pk) add(cd, slots.get(`${p.day}:${t}`), 1);
+      for (const [t, c] of Object.entries(input.caps[p.day] || {})) if (c > 0 && (typeById.get(Number(t)).k <= pk || (pk === 3 && typeById.get(Number(t)).k === 4))) add(cd, slots.get(`${p.day}:${t}`), 1);
     }
   }
   let flow = 0;
@@ -56,7 +56,8 @@ function checkInvariants(input, res) {
     assert.ok(!perDay.has(key), `kurýr ${a.courierId} má víc směn v den ${a.day}`);
     perDay.add(key);
     assert.ok(prefOf.has(key), `kurýr ${a.courierId} dostal směnu v den ${a.day} bez preference`);
-    assert.ok(typeById.get(a.typeId).k <= typeById.get(prefOf.get(key)).k, 'upgrade není povolen');
+    { const gk = typeById.get(a.typeId).k, pk = typeById.get(prefOf.get(key)).k;
+      assert.ok(gk <= pk || (pk === 3 && gk === 4), 'upgrade je povolen jen 3K → 4K'); }
     slotUse[`${a.day}:${a.typeId}`] = (slotUse[`${a.day}:${a.typeId}`] || 0) + 1;
     perCourier[a.courierId] = (perCourier[a.courierId] || 0) + 1;
   }
@@ -244,4 +245,20 @@ test('silný převis: kurýři s cílem 1–2 nestrádají, min. poměr je max-m
     if (opt > 0) positive++;
   }
   assert.ok(positive >= 4, 'test má pokrývat hlavně případy, kde nikdo nemusí dostat 0');
+});
+
+test('upgrade 3K → 4K je povolen, 2K se neupgraduje', () => {
+  const types = [
+    { id: 1, k: 2, startMin: 330, label: '2K 5:30' },
+    { id: 2, k: 3, startMin: 480, label: '3K 8:00' },
+    { id: 3, k: 4, startMin: 300, label: '4K 5:00' },
+  ];
+  // den 1: garance jen 4K ×2; chtějí: 1× 3K, 1× 2K
+  const r = reorganize({ types, caps: { 1: { 3: 2 } }, prefs: [
+    { courierId: 1, day: 1, typeId: 2 }, { courierId: 2, day: 1, typeId: 1 },
+  ], desired: {} });
+  const a = r.assignments;
+  assert.equal(a.length, 1);
+  assert.equal(a[0].courierId, 1);
+  assert.equal(a[0].typeId, 3);
 });

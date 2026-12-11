@@ -66,7 +66,7 @@ export async function renderCalendar(view, state) {
 
   /* ---------- admin: akce + souhrn ---------- */
   /**
-   * Kolik garancí dne lze pokrýt preferencemi při povolených downgradech (4K→3K/2K, 3K→2K, žádný upgrade).
+   * Kolik garancí dne lze pokrýt preferencemi při povolených změnách (downgrade na nižší K, upgrade jen 3K→4K).
    * caps: {typeId: počet}, counts: {typeId: počet zájemců}. Vrací { covered, shortKs: [K s nenaplněnou garancí] }.
    */
   function achievable(caps, counts, tmap) {
@@ -78,7 +78,7 @@ export async function renderCalendar(view, state) {
     for (const k of [...ks].reverse()) {          // nejvyšší K první, bere zájemce s nejnižším možným K
       let need = capK[k] || 0;
       for (const pk of ks) {
-        if (pk < k || !need) continue;
+        if ((pk < k && !(pk === 3 && k === 4)) || !need) continue;
         const use = Math.min(need, prefK[pk] || 0);
         prefK[pk] = (prefK[pk] || 0) - use; need -= use; covered += use;
       }
@@ -632,7 +632,7 @@ export async function renderCalendar(view, state) {
       if (!cid) { toast('Vyberte kurýra', 'error'); sel.focus(); return; }
       const tmap = typeById();
       const prefT = tmap.get((data.prefs || []).find(p => p.day === day && p.courierId === cid)?.typeId);
-      if (prefT && tmap.get(tid).k > prefT.k) {
+      if (prefT && tmap.get(tid).k > prefT.k && !(prefT.k === 3 && tmap.get(tid).k === 4)) {
         const ok = await confirmDialog({ title: 'Upgrade směny', text: `Kurýr chtěl ${esc(prefT.label)}. Opravdu přidělit vyšší počet kol?`, ok: 'Přidělit' });
         if (!ok) return;
       }

@@ -30,16 +30,19 @@ const FAIR_TIE = 1e5;      // tie-break při shodném poměru: přednost kurýr 
 const DOWNGRADE_BASE = 1000; // každý downgrade (méně kol)
 const DOWNGRADE_STEP = 200;  // za každé další K navíc
 const SAME_K_CHANGE = 300;   // stejné K, jiný čas nástupu
+const UPGRADE_3K = 1100;     // povolený upgrade 3K → 4K (o něco dražší než downgrade o 1 K)
 
 function penalty(pref, got) {
   if (pref.id === got.id) return 0;
   const dt = Math.round(Math.abs(pref.startMin - got.startMin) / 15); // ≤ 96
   if (got.k === pref.k) return SAME_K_CHANGE + dt;
+  if (got.k > pref.k) return UPGRADE_3K + dt;
   return DOWNGRADE_BASE + DOWNGRADE_STEP * (pref.k - got.k - 1) + dt;
 }
 
 function allowed(pref, got) {
-  return got.k <= pref.k; // nikdy neupgradovat
+  // downgrade vždy; upgrade jen z 3K na 4K (2K a ostatní se nikdy neupgradují)
+  return got.k <= pref.k || (pref.k === 3 && got.k === 4);
 }
 
 /**
@@ -322,7 +325,7 @@ function computeStats(input, assignments) {
       const prefs = prefMap.get(cid) || new Map();
       const des = desired[cid];
       const effDesired = des === null || des === undefined ? prefs.size : Number(des);
-      per.set(cid, { courierId: cid, selected: prefs.size, desired: effDesired, target: targetFor(prefs.size, des), assigned: 0, downgrades: 0, changes: 0 });
+      per.set(cid, { courierId: cid, selected: prefs.size, desired: effDesired, target: targetFor(prefs.size, des), assigned: 0, downgrades: 0, upgrades: 0, changes: 0 });
     }
     return per.get(cid);
   };
@@ -335,6 +338,7 @@ function computeStats(input, assignments) {
     const got = typeById.get(Number(a.typeId)), pref = typeById.get(prefTid);
     if (got && pref) {
       if (got.k < pref.k) s.downgrades++;
+      else if (got.k > pref.k) { s.upgrades++; s.changes++; }
       else if (got.id !== pref.id) s.changes++;
     }
   }

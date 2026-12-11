@@ -62,7 +62,7 @@ databáze má omezenou životnost – pro ostrý provoz zvolte placený plán da
 Modul `src/reorg.js`. Celý měsíc se řeší jako **min-cost max-flow**:
 
 ```
-S → kurýr        (j-tá směna kurýra: kapacita 1, cena ~ j / cíl, cíl = min(navolené, kýžené))
+S → kurýr        (j-tá směna kurýra: kapacita 1, cena ~ ((j−1)/cíl)², cíl = min(navolené, kýžené))
 kurýr → (kurýr, den)          kapacita 1   (max 1 směna denně, jen dny s preferencí)
 (kurýr, den) → slot(den, typ)  jen typy s K ≤ K preference (nikdy upgrade), cena = penalizace změny
 slot(den, typ) → T            kapacita = garance

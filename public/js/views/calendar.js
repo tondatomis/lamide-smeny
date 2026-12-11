@@ -486,20 +486,14 @@ export async function renderCalendar(view, state) {
           <span class="opt-k">${t.k}K</span>
           <span class="opt-main">
             <span class="opt-title">${esc(t.label)}</span>
-            <span class="opt-sub">${t.k} ${plural(t.k, 'kolo', 'kola', 'kol')} · nástup ${esc(t.label.split(" ")[1] || "")}</span>
           </span>
           <span class="opt-radio" aria-hidden="true">${sel ? icon('check', 16) : ''}</span>
         </button>`;
     }
     html += `
-        <button class="option none ${!mine ? 'selected' : ''}" role="radio" aria-checked="${!mine}" data-pick="" ${open ? '' : 'disabled'}>
-          <span class="opt-k">–</span>
-          <span class="opt-main"><span class="opt-title">Nechci jezdit</span><span class="opt-sub">Tento den bez směny</span></span>
-          <span class="opt-radio" aria-hidden="true">${!mine ? icon('check', 16) : ''}</span>
-        </button>
       </div>
       ${data.published ? '</details>' : ''}
-      ${open ? '<p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu.</p>' : ''}`;
+      ${open ? '<p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu. Opětovným klepnutím volbu zrušíš.</p>' : ''}`;
     return html;
   }
 
@@ -581,9 +575,10 @@ export async function renderCalendar(view, state) {
 
   function bindDay(day, s, refresh) {
     s.body.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', async () => {
-      const tid = b.dataset.pick ? Number(b.dataset.pick) : null;
-      if ((data.mine[day] ?? null) === tid) { s.close(); return; }
-      s.body.querySelectorAll('[data-pick]').forEach(x => { x.classList.toggle('selected', x === b); x.setAttribute('aria-checked', x === b); });
+      // klik na už zvolenou směnu volbu zruší (žádná volba = ten den nejede)
+      const picked = b.dataset.pick ? Number(b.dataset.pick) : null;
+      const tid = (data.mine[day] ?? null) === picked ? null : picked;
+      s.body.querySelectorAll('[data-pick]').forEach(x => { const on = tid !== null && x === b; x.classList.toggle('selected', on); x.setAttribute('aria-checked', on); });
       s.close(); // kurýr hned pokračuje dalším dnem
       try {
         const d = await api('/my/pref', { method: 'PUT', body: { month: data.month, day, shiftTypeId: tid } });

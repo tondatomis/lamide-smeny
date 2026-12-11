@@ -4,6 +4,7 @@ import { setMonth } from '../app.js';
 
 // zvolené zobrazení per měsíc; výchozí = „Reorganizované“, pokud reorganizace existuje
 const modeByMonth = {}; // ym -> 'orig' | 'reorg'
+let chartSort = 'fair'; // 'fair' | 'dg' | 'name'
 const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
 
 export async function renderCalendar(view, state) {
@@ -237,41 +238,51 @@ export async function renderCalendar(view, state) {
     if (!isAdmin || !isReorg()) return '';
     const names = new Map(data.couriers.map(c => [c.id, c.name]));
     const rows = data.stats.perCourier.filter(p => p.selected > 0 || p.assigned > 0)
-      .map(p => ({ ...p, name: names.get(p.courierId) || `#${p.courierId}` }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+      .map(p => ({ ...p, name: names.get(p.courierId) || `#${p.courierId}`, fair: p.target ? p.assigned / p.target : Infinity }));
+    const byName = (a, b) => a.name.localeCompare(b.name, 'cs');
+    if (chartSort === 'fair') rows.sort((a, b) => a.fair - b.fair || b.downgrades - a.downgrades || byName(a, b));
+    else if (chartSort === 'dg') rows.sort((a, b) => b.downgrades - a.downgrades || a.fair - b.fair || byName(a, b));
+    else rows.sort(byName);
     if (!rows.length) return `<section class="card chart-card"><h2>Přidělení po kurýrech</h2><p class="muted">Žádné preference.</p></section>`;
     const max = Math.max(1, ...rows.map(r => Math.max(r.selected, r.assigned, r.desired)));
     const ticks = niceTicks(max);
     const w = (v) => `${(v / ticks[ticks.length - 1] * 100).toFixed(2)}%`;
+    const sorts = [['fair', 'Férovost'], ['dg', 'Downgrady'], ['name', 'Jméno']];
     return `
       <section class="card chart-card">
         <div class="chart-head">
           <h2>${icon('chart', 20)}Přidělení po kurýrech</h2>
-          <div class="chart-legend">
-            <span><i class="sw sw-sel"></i>Navolené</span>
-            <span><i class="sw sw-asg"></i>Přidělené</span>
-            <span><i class="sw sw-des"></i>Kýžené</span>
+          <div class="chart-tools">
+            <div class="chart-legend" aria-hidden="true">
+              <span><i class="sw sw-sel"></i>navolené</span>
+              <span><i class="sw sw-asg"></i>přidělené</span>
+              <span><i class="sw sw-des"></i>kýžené</span>
+            </div>
+            <div class="segmented sm" role="group" aria-label="Řazení grafu">
+              ${sorts.map(([k, l]) => `<button data-sort="${k}" class="${chartSort === k ? 'active' : ''}" aria-pressed="${chartSort === k}">${l}</button>`).join('')}
+            </div>
           </div>
         </div>
         <div class="chart" role="table" aria-label="Graf přidělení po kurýrech">
-          <div class="chart-row chart-axis" role="row" aria-hidden="true">
-            <div class="chart-name"></div>
-            <div class="chart-bars">${ticks.map(t => `<span style="left:${w(t)}">${t}</span>`).join('')}</div>
-            <div class="chart-meta">Downgrady</div>
+          <div class="chart-row chart-axis" role="row">
+            <div class="chart-name" role="columnheader">Kurýr</div>
+            <div class="chart-bars" aria-hidden="true">${ticks.map(t => `<span style="left:${w(t)}">${t}</span>`).join('')}</div>
+            <div class="chart-val" role="columnheader">Přiděleno / navoleno</div>
+            <div class="chart-dg" role="columnheader">Downgrady</div>
+            <div class="chart-fair" role="columnheader">Férovost</div>
           </div>
           ${rows.map(r => `
           <div class="chart-row" role="row">
             <div class="chart-name" role="rowheader" title="${esc(r.name)}">${esc(r.name)}</div>
-            <div class="chart-bars" role="cell" aria-label="Navolené ${r.selected}, přidělené ${r.assigned}, kýžené ${r.desired}">
+            <div class="chart-bars" aria-hidden="true">
               ${ticks.map(t => `<i class="grid-line" style="left:${w(t)}"></i>`).join('')}
-              <div class="bar bar-sel" style="width:${w(r.selected)}"><span>${r.selected}</span></div>
-              <div class="bar bar-asg ${r.target && r.assigned >= r.target ? 'met' : ''}" style="width:${w(r.assigned)}"><span>${r.assigned}</span></div>
-              <div class="bar bar-des" style="width:${w(r.desired)}"><span>${r.desired}</span></div>
+              <div class="bar-track" style="width:${w(r.selected)}"></div>
+              <div class="bar-fill" style="width:${w(r.assigned)}"></div>
+              <i class="bar-tick" style="left:${w(r.desired)}" title="Kýžené ${r.desired}"></i>
             </div>
-            <div class="chart-meta" role="cell">
-              <span class="dg ${r.downgrades ? 'has' : ''}" title="Počet downgradů">${r.downgrades ? `${icon('arrowDown', 13)}${r.downgrades}` : '–'}</span>
-              <span class="ratio" title="Přiděleno / min(navolené, kýžené)">${r.target ? Math.round(r.assigned / r.target * 100) + ' %' : '–'}</span>
-            </div>
+            <div class="chart-val" role="cell"><b>${r.assigned}</b> / ${r.selected}<span> · chce ${r.desired}</span></div>
+            <div class="chart-dg" role="cell"><span class="dg ${r.downgrades ? 'has' : ''}" title="Počet downgradů">${r.downgrades ? `${icon('arrowDown', 13)}${r.downgrades}` : '–'}</span></div>
+            <div class="chart-fair ${r.target && r.fair < 1 ? 'low' : ''}" role="cell" title="Přiděleno / min(navolené, kýžené)">${r.target ? Math.round(r.fair * 100) + ' %' : '–'}</div>
           </div>`).join('')}
         </div>
       </section>`;
@@ -316,6 +327,10 @@ export async function renderCalendar(view, state) {
       view.querySelector('#reorg').addEventListener('click', runReorg);
       view.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { modeByMonth[data.month] = b.dataset.view; draw(); }));
       view.querySelector('#publish')?.addEventListener('click', togglePublish);
+      view.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => {
+        chartSort = b.dataset.sort;
+        const y = window.scrollY; draw(); window.scrollTo(0, y);
+      }));
     }
   }
 

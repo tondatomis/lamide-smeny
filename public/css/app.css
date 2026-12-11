@@ -481,7 +481,6 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 .type-pill.muted-pill { opacity: .75; }
 .archived summary { cursor: pointer; color: var(--text-2); font-size: 13.5px; font-weight: 560; margin-bottom: 10px; }
 .table-scroll { overflow: auto; border-radius: 12px; border: 1px solid var(--border); }
-.table-scroll.tall { max-height: 560px; }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
 thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; font-size: 12.5px; color: var(--text-2); font-weight: 600; padding: 10px 8px; }
@@ -651,4 +650,54 @@ thead th:first-child { left: 0; z-index: 3; }
   .stat .stat-num { font-size: 18px; line-height: 1.15; }
   .admin-actions #publish { flex-basis: 100%; }
   .stat .stat-sub { display: block; font-size: 12px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ---------- Generování směn: šablona po dnech v týdnu ---------- */
+.tpl { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.tpl-head, .tpl-row { display: grid; grid-template-columns: 150px 110px 1fr; gap: 12px; align-items: center; padding: 8px 14px; }
+.tpl-head { font-size: 12.5px; color: var(--text-2); font-weight: 600; border-bottom: 1px solid var(--border); padding-top: 10px; padding-bottom: 10px; }
+.tpl-head > span:nth-child(2) { text-align: center; }
+.tpl-row + .tpl-row { border-top: 1px solid var(--border); }
+.tpl-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center; }
+.tpl-head .weekend { color: var(--text-3); }
+.tpl-day, .tpl-all { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.tpl-day input.num, .tpl-all input.num { width: 100%; max-width: 72px; }
+.tpl-all input.num { max-width: 96px; }
+.tpl-day.weekend input.num { background: var(--surface-3); }
+.tpl-lbl { display: none; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+.tpl-all input::placeholder { font-size: 13px; }
+
+/* Garance po dnech: na desktopu bez vnořeného posuvníku, lepivá hlavička i řádek Celkem */
+@media (min-width: 821px) {
+  .table-scroll.tall { overflow: visible; }
+  .days-table thead th { top: var(--header-h); }
+  .days-table thead th:first-child { border-top-left-radius: 12px; }
+  .days-table thead th:last-child { border-top-right-radius: 12px; }
+  .days-table tfoot th, .days-table tfoot td { bottom: 0; box-shadow: 0 -1px 0 var(--border); }
+  .days-table tfoot th { border-bottom-left-radius: 12px; }
+  .days-table tfoot td:last-child { border-bottom-right-radius: 12px; }
+}
+.scroll-shadow { position: relative; }
+.scroll-shadow::after { content: ""; position: absolute; top: 1px; right: 1px; bottom: 1px; width: 18px; border-radius: 0 12px 12px 0; pointer-events: none;
+  background: linear-gradient(to right, transparent, rgba(0, 0, 0, .12)); opacity: 0; transition: opacity .2s; }
+[data-theme="dark"] .scroll-shadow::after { background: linear-gradient(to right, transparent, rgba(0, 0, 0, .55)); }
+.scroll-shadow.shadow-r::after { opacity: 1; }
+.scroll-shadow.shadow-l tbody th, .scroll-shadow.shadow-l tfoot th, .scroll-shadow.shadow-l thead th:first-child { box-shadow: 6px 0 8px -6px rgba(0, 0, 0, .3); }
+
+@media (max-width: 640px) {
+  .tpl { border: 0; border-radius: 0; gap: 10px; overflow: visible; }
+  .tpl-head { display: none; }
+  .tpl-row { grid-template-columns: 1fr auto; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .tpl-row + .tpl-row { border-top: 1px solid var(--border); }
+  .tpl-all { flex-direction: row; gap: 8px; }
+  .tpl-all .tpl-lbl { display: block; font-size: 12.5px; }
+  .tpl-all input.num { width: 84px; }
+  .tpl-days { grid-column: 1 / -1; gap: 4px; }
+  .tpl-day .tpl-lbl { display: block; }
+  .tpl-day input.num { height: 38px; padding: 0 2px; }
+}
+@media (max-width: 640px) {
+  .days-table th, .days-table td { padding: 5px 4px; }
+  .days-table tbody th, .days-table tfoot th { padding-left: 10px; }
+  .days-table input.num { width: 48px; }
 }

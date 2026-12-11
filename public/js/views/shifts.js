@@ -52,19 +52,18 @@ export async function renderShifts(view, state) {
         <div class="section-head">
           <div><h2>Hromadné zadání garancí</h2><p class="muted small">Kolik směn daného typu je každý den. „Všechny dny“ vyplní celý řádek, pak lze upravit po dnech v týdnu.</p></div>
         </div>
-        <div class="table-scroll">
-          <table class="tpl-table">
-            <thead><tr><th>Typ</th><th class="all-col">Všechny dny</th>${WD_SHORT.map((w, i) => `<th class="${i >= 5 ? 'weekend' : ''}">${w}</th>`).join('')}</tr></thead>
-            <tbody>${list.map(t => {
-              const arr = template[t.id] || [0, 0, 0, 0, 0, 0, 0];
-              const same = arr.every(x => x === arr[0]);
-              return `<tr data-tpl-row="${t.id}">
-                <th><span class="chip ${kClass(t.k)}">${esc(t.label)}</span></th>
-                <td class="all-col"><input class="num" type="number" min="0" max="999" inputmode="numeric" data-all="${t.id}" value="${same ? arr[0] : ''}" placeholder="–" aria-label="${esc(t.label)} všechny dny"></td>
-                ${arr.map((v, i) => `<td class="${i >= 5 ? 'weekend' : ''}"><input class="num" type="number" min="0" max="999" inputmode="numeric" data-wd="${i}" value="${v}" aria-label="${esc(t.label)} ${WD_SHORT[i]}"></td>`).join('')}
-              </tr>`;
-            }).join('')}</tbody>
-          </table>
+        <div class="tpl" role="table" aria-label="Garance podle dne v týdnu">
+          <div class="tpl-head" role="row"><span role="columnheader">Typ</span><span role="columnheader">Všechny dny</span>
+            <span class="tpl-days">${WD_SHORT.map((w, i) => `<span role="columnheader" class="${i >= 5 ? 'weekend' : ''}">${w}</span>`).join('')}</span></div>
+          ${list.map(t => {
+            const arr = template[t.id] || [0, 0, 0, 0, 0, 0, 0];
+            const same = arr.every(x => x === arr[0]);
+            return `<div class="tpl-row" role="row" data-tpl-row="${t.id}">
+              <div class="tpl-type" role="rowheader"><span class="chip ${kClass(t.k)}">${esc(t.label)}</span></div>
+              <label class="tpl-all"><span class="tpl-lbl">Všechny dny</span><input class="num" type="number" min="0" max="999" inputmode="numeric" data-all="${t.id}" value="${same ? arr[0] : ''}" placeholder="různé" aria-label="${esc(t.label)} všechny dny"></label>
+              <div class="tpl-days">${arr.map((v, i) => `<label class="tpl-day ${i >= 5 ? 'weekend' : ''}"><span class="tpl-lbl">${WD_SHORT[i]}</span><input class="num" type="number" min="0" max="999" inputmode="numeric" data-wd="${i}" value="${v}" aria-label="${esc(t.label)} ${WD_SHORT[i]}"></label>`).join('')}</div>
+            </div>`;
+          }).join('')}
         </div>
         <div class="section-foot">
           <span class="muted small" id="tpl-sum"></span>
@@ -97,14 +96,28 @@ export async function renderShifts(view, state) {
           <div><h2>Garance po dnech</h2><p class="muted small">${hasCaps ? 'Úprava jednotlivých dní. Změny se uloží tlačítkem.' : 'Měsíc zatím nemá garance – použijte hromadné zadání, nebo vyplňte ručně.'}</p></div>
           <button class="btn btn-primary" id="save-days" ${dirty.size ? '' : 'disabled'}>${icon('check', 18)}Uložit změny${dirty.size ? ` (${dirty.size})` : ''}</button>
         </div>
-        <div class="table-scroll tall">
+        <div class="scroll-shadow"><div class="table-scroll tall">
           <table class="days-table">
             <thead><tr><th>Den</th>${types.map(t => `<th><span class="chip ${kClass(t.k)}">${esc(t.label)}</span></th>`).join('')}<th>Celkem</th></tr></thead>
             <tbody>${rows}</tbody>
             <tfoot><tr><th>Celkem</th>${types.map(t => `<td>${totals[t.id]}</td>`).join('')}<td>${Object.values(totals).reduce((a, b) => a + b, 0)}</td></tr></tfoot>
           </table>
-        </div>
+        </div></div>
       </section>`;
+  }
+
+  /** Stín u okrajů vodorovně posuvné tabulky (mobil), ať je vidět, že lze posouvat. */
+  function bindScrollShadows() {
+    view.querySelectorAll('.scroll-shadow').forEach(w => {
+      const sc = w.querySelector('.table-scroll');
+      const upd = () => {
+        w.classList.toggle('shadow-l', sc.scrollLeft > 1);
+        w.classList.toggle('shadow-r', sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1);
+      };
+      sc.addEventListener('scroll', upd, { passive: true });
+      new ResizeObserver(upd).observe(sc);
+      upd();
+    });
   }
 
   function draw() {
@@ -123,6 +136,7 @@ export async function renderShifts(view, state) {
         ${daysCard()}
       </div>`;
     bind();
+    bindScrollShadows();
     updateTplSum();
   }
 
@@ -193,11 +207,11 @@ export async function renderShifts(view, state) {
 
     view.querySelectorAll('[data-all]').forEach(inp => inp.addEventListener('input', () => {
       if (inp.value === '') return;
-      inp.closest('tr').querySelectorAll('[data-wd]').forEach(x => { x.value = inp.value; });
+      inp.closest('[data-tpl-row]').querySelectorAll('[data-wd]').forEach(x => { x.value = inp.value; });
       updateTplSum();
     }));
     view.querySelectorAll('[data-wd]').forEach(inp => inp.addEventListener('input', () => {
-      const row = inp.closest('tr');
+      const row = inp.closest('[data-tpl-row]');
       const vals = [...row.querySelectorAll('[data-wd]')].map(x => x.value);
       row.querySelector('[data-all]').value = vals.every(v => v === vals[0]) ? vals[0] : '';
       updateTplSum();

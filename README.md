@@ -85,3 +85,9 @@ se spočítá za zlomek sekundy.
   pro každý typ), `caps/:ym/generate` (POST `{daily:{typeId:n}}` – všechny dny stejně), `couriers` (GET/POST `{name,code}`/PATCH `{name?,code?,active?}`/DELETE), `reorg/:ym` (POST),
   `reorg/:ym/publish` (POST), `assignments/:ym` (PUT), `settings` (GET), `settings/override` (PUT), `password` (POST)
 - `GET /healthz`
+
+## Přechod databáze na Neon (trvale zdarma)
+1. Na neon.tech vytvoř projekt (region Frankfurt) a zkopíruj connection string (`postgresql://…?sslmode=require`).
+2. V Renderu → služba `lamide-smeny` → Environment nastav `DATABASE_URL` na tento connection string a ulož.
+3. Při startu aplikace se data ze staré Render databáze (`MIGRATE_FROM_URL`) jednorázově zkopírují do Neonu, pokud je Neon prázdný.
+4. Po ověření lze Render databázi `lamide-smeny-db` smazat a `MIGRATE_FROM_URL` odstranit z `render.yaml`.

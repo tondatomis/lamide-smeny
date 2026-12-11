@@ -13,7 +13,11 @@ services:
         value: "22"
       - key: NODE_ENV
         value: production
+      # Hlavní databáze: trvale bezplatný Neon (connection string se vkládá ručně v Render → Environment)
       - key: DATABASE_URL
+        sync: false
+      # Stará Render databáze: odsud se data jednorázově zkopírují, pokud je nová databáze prázdná
+      - key: MIGRATE_FROM_URL
         fromDatabase:
           name: lamide-smeny-db
           property: connectionString

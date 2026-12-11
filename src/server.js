@@ -2,6 +2,7 @@
 const path = require('path');
 const express = require('express');
 const { pool, migrate, seedAdmin } = require('./db');
+const { copyFromOld } = require('./copydb');
 const { loadUser } = require('./auth');
 const api = require('./api');
 
@@ -52,6 +53,7 @@ app.use((err, _req, res, _next) => {
 
 async function start(port = Number(process.env.PORT) || 3000) {
   await migrate();
+  await copyFromOld(pool);
   await seedAdmin();
   return new Promise((resolve) => {
     const server = app.listen(port, () => { console.log(`LAMIDE Směny běží na http://localhost:${server.address().port}`); resolve(server); });

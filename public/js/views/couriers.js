@@ -1,9 +1,22 @@
 import { icon } from '../icons.js';
-import { api, esc, toast, sheet, confirmDialog, normText } from '../ui.js';
+import { api, esc, toast, sheet, confirmDialog, normText, MONTHS, plural } from '../ui.js';
 
-export async function renderCouriers(view) {
-  let couriers = (await api('/admin/couriers')).couriers;
+// řazení podle příjmení (poslední slovo jména), pak celého jména – česká abeceda (Č za C, Ch za H…)
+const surname = (n) => n.trim().split(/\s+/).slice(-1)[0];
+const bySurname = (a, b) => surname(a.name).localeCompare(surname(b.name), 'cs') || a.name.localeCompare(b.name, 'cs');
+
+export async function renderCouriers(view, state) {
+  const ym = state?.month;
+  const [list, monthData] = await Promise.all([
+    api('/admin/couriers'),
+    ym ? api(`/month/${ym}`).catch(() => null) : null,
+  ]);
+  let couriers = list.couriers.sort(bySurname);
   let filter = '';
+  // počet navolených směn v aktuálně zvoleném měsíci (typicky příští měsíc)
+  const prefN = new Map();
+  for (const p of monthData?.prefs || []) prefN.set(p.courierId, (prefN.get(p.courierId) || 0) + 1);
+  const monthName = ym ? MONTHS[Number(ym.slice(5)) - 1].toLowerCase() : '';
 
   const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 
@@ -17,11 +30,11 @@ export async function renderCouriers(view) {
         <span class="avatar" aria-hidden="true">${esc(initials(c.name))}</span>
         <div class="list-main">
           <span class="list-title">${esc(c.name)}${c.active ? '' : ' <span class="tag">neaktivní</span>'}</span>
-          <span class="list-sub">ID <button class="code-btn mono" data-copy="${c.code}" title="Kopírovat ID">${c.code}${icon('copy', 13)}</button></span>
+          <span class="list-sub">ID <button class="code-btn mono" data-copy="${c.code}" title="Kopírovat ID">${c.code}${icon('copy', 13)}</button>
+            ${monthData && c.active ? `<span class="month-info ${prefN.get(c.id) ? '' : 'none'}" title="Navolené směny pro ${esc(monthName)}">· ${esc(monthName)}: ${prefN.get(c.id) || 0} ${plural(prefN.get(c.id) || 0, 'navolená', 'navolené', 'navoleno')}</span>` : ''}</span>
         </div>
         <div class="list-actions">
-          <button class="btn btn-secondary btn-sm" data-toggle="${c.id}">${c.active ? 'Deaktivovat' : 'Aktivovat'}</button>
-          <button class="icon-btn sm danger" data-delete="${c.id}" aria-label="Smazat ${esc(c.name)}" title="Smazat">${icon('trash', 17)}</button>
+          <button class="icon-btn sm" data-menu="${c.id}" aria-haspopup="menu" aria-expanded="false" aria-label="Akce pro ${esc(c.name)}" title="Další akce">${icon('more', 20)}</button>
         </div>
       </li>`).join('')}</ul>`;
   }
@@ -40,7 +53,7 @@ export async function renderCouriers(view) {
           </form>
           <p class="muted small">Systém vygeneruje unikátní 5místné ID, kterým se kurýr spolu se jménem přihlásí.</p>
         </section>
-        <section class="card section flush">
+        <section class="card section flush with-menu">
           <div class="search-wrap"><input type="search" id="search" placeholder="Hledat jméno nebo ID" value="${esc(filter)}" aria-label="Hledat kurýra"></div>
           <div id="list">${listHtml()}</div>
         </section>
@@ -53,17 +66,42 @@ export async function renderCouriers(view) {
     root.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(b.dataset.copy); toast('ID zkopírováno', 'success', 1400); } catch { toast(b.dataset.copy); }
     }));
-    root.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', async () => {
-      const c = couriers.find(x => x.id === Number(b.dataset.toggle));
+    root.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMenu(b, couriers.find(x => x.id === Number(b.dataset.menu)));
+    }));
+  }
+
+  let closeMenu = null;
+  function openMenu(btn, c) {
+    const wasOpen = btn.getAttribute('aria-expanded') === 'true';
+    closeMenu?.();
+    if (wasOpen) return;
+    const m = document.createElement('div');
+    m.className = 'menu';
+    m.setAttribute('role', 'menu');
+    m.innerHTML = `
+      <button role="menuitem" data-act="toggle">${icon(c.active ? 'archive' : 'restore', 18)}${c.active ? 'Deaktivovat' : 'Aktivovat'}</button>
+      <button role="menuitem" data-act="delete" class="danger">${icon('trash', 18)}Smazat</button>`;
+    btn.closest('.list-actions').appendChild(m);
+    btn.setAttribute('aria-expanded', 'true');
+    m.querySelector('button').focus();
+    const onDoc = (e) => { if (!m.contains(e.target)) closeMenu(); };
+    const onKey = (e) => { if (e.key === 'Escape') { closeMenu(); btn.focus(); } };
+    closeMenu = () => { m.remove(); btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', onDoc, true); document.removeEventListener('keydown', onKey); closeMenu = null; };
+    setTimeout(() => document.addEventListener('click', onDoc, true));
+    document.addEventListener('keydown', onKey);
+    m.querySelector('[data-act=toggle]').addEventListener('click', async () => {
+      closeMenu();
       try {
         const r = await api(`/admin/couriers/${c.id}`, { method: 'PATCH', body: { active: !c.active } });
         Object.assign(c, r.courier);
         toast(c.active ? 'Kurýr aktivován' : 'Kurýr deaktivován – jeho volby a směny se do přehledů nepočítají', 'success');
         draw();
       } catch (e) { toast(e.message, 'error'); }
-    }));
-    root.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click', async () => {
-      const c = couriers.find(x => x.id === Number(b.dataset.delete));
+    });
+    m.querySelector('[data-act=delete]').addEventListener('click', async () => {
+      closeMenu();
       const ok = await confirmDialog({ title: `Smazat kurýra ${c.name}?`, text: 'Smažou se i jeho preference a přidělené směny. Pro dočasné vyřazení raději použijte Deaktivovat.', ok: 'Smazat', danger: true });
       if (!ok) return;
       try {
@@ -71,7 +109,7 @@ export async function renderCouriers(view) {
         couriers = couriers.filter(x => x.id !== c.id);
         toast('Kurýr smazán', 'success'); draw();
       } catch (e) { toast(e.message, 'error'); }
-    }));
+    });
   }
 
   function bind() {
@@ -80,7 +118,7 @@ export async function renderCouriers(view) {
       const name = new FormData(e.target).get('name');
       try {
         const r = await api('/admin/couriers', { method: 'POST', body: { name } });
-        couriers = (await api('/admin/couriers')).couriers;
+        couriers = (await api('/admin/couriers')).couriers.sort(bySurname);
         draw();
         const s = sheet({
           title: 'Kurýr přidán',

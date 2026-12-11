@@ -701,3 +701,17 @@ thead th:first-child { left: 0; z-index: 3; }
   .days-table tbody th, .days-table tfoot th { padding-left: 10px; }
   .days-table input.num { width: 48px; }
 }
+
+/* ---------- Kurýři: menu akcí ---------- */
+.section.flush.with-menu { overflow: visible; }
+.list-actions { position: relative; }
+.month-info { color: var(--text-2); margin-left: 2px; white-space: nowrap; }
+.month-info.none { color: var(--text-3); }
+.menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px; padding: 5px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: fadeIn .15s ease; }
+[data-theme="dark"] .menu { background: var(--surface-2); }
+.menu button { display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; padding: 9px 10px; border-radius: 9px; font-size: 14px; font-weight: 540; cursor: pointer; color: var(--text); }
+.menu button:hover, .menu button:focus-visible { background: var(--surface-2); outline: none; }
+[data-theme="dark"] .menu button:hover, [data-theme="dark"] .menu button:focus-visible { background: var(--surface-3); }
+.menu button.danger { color: var(--red); }
+.list-row:last-child .menu { top: auto; bottom: calc(100% + 4px); }

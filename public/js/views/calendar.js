@@ -118,7 +118,7 @@ export async function renderCalendar(view, state) {
     ] : [
       ['Garance', capsTotal, 'směn v měsíci', ''],
       ['Preference', prefsTotal, `${o.perCourier.length} ${plural(o.perCourier.length, 'kurýr', 'kurýři', 'kurýrů')}`, ''],
-      ['Dny bez naplnění', ov.shortDays, ov.shortDays ? `${plural(ov.shortDays, 'den', 'dny', 'dní')} s chybějícími lidmi` : 'všechny dny naplněné', ov.shortDays ? 'warn' : 'good'],
+      ['Dny bez naplnění', ov.shortDays, ov.shortDays ? `${plural(ov.shortDays, 'den', 'dny', 'dní')} s chybějícími lidmi` : 'všechny dny naplněné', ov.shortDays ? 'bad' : 'good'],
       // max. dosažitelné pokrytí (max-flow se stejnými pravidly jako reorganizace: downgrady, kýžené počty)
       ['Naplnění', capsTotal ? `${Math.round((o.maxCovered ?? 0) / capsTotal * 100)} %` : '–', capsTotal ? `max. dosažitelné · ${o.maxCovered ?? 0} z ${capsTotal}` : 'bez garancí', ''],
     ];
@@ -200,8 +200,8 @@ export async function renderCalendar(view, state) {
           ({ covered, shortKs } = achievable(caps, counts, tmap));
         }
         const pct = capT ? Math.round(covered / capT * 100) : 100;
-        // zelená = garance naplněna (víc zájemců nevadí), oranžová/červená = chybí lidi
-        const st = covered < capT ? (isReorg() && covered < capT * 0.75 ? 'under bad' : 'under') : 'full';
+        // zelená = garance naplněna (víc zájemců nevadí), červená = chybí lidi
+        const st = covered < capT ? 'under' : 'full';
         const tids = [...new Set([...Object.keys(caps), ...Object.keys(row)].map(Number))].sort((a, b) => {
           const A = tmap.get(a), B = tmap.get(b); return A.k - B.k || A.startMin - B.startMin;
         });
@@ -252,7 +252,7 @@ export async function renderCalendar(view, state) {
       groups.push(`<span class="legend-item"><span class="mini-chip outline">K</span>zvoleno</span>${data.published ? `<span class="legend-item"><span class="mini-chip filled">K</span>přiděleno</span>
         <span class="legend-item lg-chg"><i></i>změna</span>` : ''}`);
     } else {
-      groups.push(`<span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span>${isReorg() ? '<span class="legend-item lg-st bad"><i></i>chybí víc než ¼</span>' : ''}`);
+      groups.push(`<span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span>`);
       groups.push(`<span class="legend-item legend-note">${isReorg() ? 'přiděleno / garance' : 'zvoleno / garance'}</span>`);
     }
     return `<div class="legend">${groups.map(g => `<span class="legend-group">${g}</span>`).join('')}</div>`;
@@ -456,7 +456,7 @@ export async function renderCalendar(view, state) {
   }
 
   /* ---------- detail dne ---------- */
-  // stejné barvy jako kalendář: zelená = garance naplněna, oranžová = chybí lidi
+  // stejné barvy jako kalendář: zelená = garance naplněna, červená = chybí lidi
   const covClass = (n, c) => (n >= c ? 'full' : 'under');
 
   function openDaySheet(day) {

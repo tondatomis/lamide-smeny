@@ -277,6 +277,7 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 .stat .stat-sub { font-size: 12.5px; color: var(--text-3); }
 .stat.good .stat-num { color: var(--green); }
 .stat.warn .stat-num { color: var(--orange); }
+.stat.bad .stat-num { color: var(--red); }
 
 /* ---------- Calendar ---------- */
 .cal { padding: 10px; overflow: hidden; transition: opacity .2s; }
@@ -320,14 +321,14 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 .cell-ratio { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; position: absolute; top: 12px; right: 10px; }
 .cell-ratio span { font-size: 13px; color: var(--text-3); font-weight: 560; }
 .cell-ratio.full b { color: var(--green); }
-.cell-ratio.under b { color: var(--orange); }
+.cell-ratio.under b { color: var(--red); }
 .cell-ratio.under.bad b { color: var(--red); }
 .cell-ratio.over b { color: var(--text-2); }
 .cell-ratio em { font-style: normal; font-size: 12px; font-weight: 620; color: var(--text-3); margin-left: 3px; letter-spacing: 0; }
 .cell-bar { width: 100%; height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; margin-top: 2px; }
 .cell-bar span { display: block; height: 100%; background: var(--text-3); border-radius: 4px; }
 .cell-bar.full span { background: #34c759; }
-.cell-bar.under span { background: #ff9f0a; }
+.cell-bar.under span { background: #ff3b30; }
 .cell-bar.under.bad span { background: #ff3b30; }
 .cell-bar.over span { background: var(--text-3); }
 .cell-dots { display: none; }
@@ -337,10 +338,10 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 .cell-types li span { overflow: hidden; text-overflow: ellipsis; }
 .cell-types li b { margin-left: auto; font-weight: 620; font-variant-numeric: tabular-nums; color: var(--text); }
 .cell-types li b.over { color: var(--text-3); }
-.cell-types li b.under { color: var(--orange); }
+.cell-types li b.under { color: var(--red); }
 .legend-item.lg-st i { border-radius: 50%; width: 9px; height: 9px; }
 .legend-item.lg-st.full i { background: #34c759; }
-.legend-item.lg-st.under i { background: #ff9f0a; }
+.legend-item.lg-st.under i { background: #ff3b30; }
 .legend-item.lg-st.over i { background: var(--text-3); }
 .legend-item.lg-st.bad i { background: #ff3b30; }
 .legend-item.lg-chg i { border-radius: 50%; width: 7px; height: 7px; background: #ff9f0a; }
@@ -428,7 +429,7 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 .option.selected .opt-bar { background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .opt-bar span { display: block; height: 100%; background: var(--text-3); opacity: .55; border-radius: 4px; }
 .opt-bar.full span { background: #34c759; opacity: 1; }
-.opt-bar.under span { background: #ff9f0a; opacity: 1; }
+.opt-bar.under span { background: #ff3b30; opacity: 1; }
 .opt-bar.over span { background: var(--text-3); opacity: 1; }
 .opt-radio { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border-strong); display: grid; place-items: center; flex: none; color: #fff; }
 .option.selected .opt-radio { background: var(--k, var(--text-3)); border-color: var(--k, var(--text-3)); }
@@ -455,7 +456,7 @@ input.num.changed { background: var(--accent-soft); color: var(--accent); font-w
 .tb-count { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; }
 .tb-count.over { color: var(--text-2); }
 .tb-count.full { color: var(--green); }
-.tb-count.under { color: var(--orange); }
+.tb-count.under { color: var(--red); }
 .people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .people li { background: var(--surface-2); border-radius: 8px; padding: 4px 10px; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
 .people.editable { flex-direction: column; flex-wrap: nowrap; gap: 4px; }

@@ -1,0 +1,20 @@
+{
+  "name": "lamide-smeny",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LAMIDE Směny – plánování směn kurýrů",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^4.22.3",
+    "pg": "^8.23.1"
+  }
+}

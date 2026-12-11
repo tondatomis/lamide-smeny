@@ -96,14 +96,43 @@ export async function renderShifts(view, state) {
           <div><h2>Garance po dnech</h2><p class="muted small">${hasCaps ? 'Úprava jednotlivých dní. Změny se uloží tlačítkem.' : 'Měsíc zatím nemá garance – použijte hromadné zadání, nebo vyplňte ručně.'}</p></div>
           <button class="btn btn-primary" id="save-days" ${dirty.size ? '' : 'disabled'}>${icon('check', 18)}Uložit změny${dirty.size ? ` (${dirty.size})` : ''}</button>
         </div>
-        <div class="scroll-shadow"><div class="table-scroll tall">
+        <div class="scroll-shadow"><div class="days-sticky" aria-hidden="true" hidden></div><div class="table-scroll tall">
           <table class="days-table">
             <thead><tr><th>Den</th>${types.map(t => `<th><span class="chip ${kClass(t.k)}">${esc(t.label)}</span></th>`).join('')}<th>Celkem</th></tr></thead>
             <tbody>${rows}</tbody>
             <tfoot><tr><th>Celkem</th>${types.map(t => `<td>${totals[t.id]}</td>`).join('')}<td>${Object.values(totals).reduce((a, b) => a + b, 0)}</td></tr></tfoot>
           </table>
         </div></div>
-      </section>`;
+      </section>
+      ${dirty.size ? `
+      <div class="save-bar" role="region" aria-label="Neuložené změny">
+        <span><b>${dirty.size}</b> ${dirty.size === 1 ? 'neuložená změna' : dirty.size < 5 ? 'neuložené změny' : 'neuložených změn'}</span>
+        <button class="link-btn" id="discard-days">Zahodit</button>
+        <button class="btn btn-primary btn-sm" id="save-days-bar">${icon('check', 16)}Uložit změny</button>
+      </div>` : ''}`;
+  }
+
+  /**
+   * Mobil: tabulka se posouvá vodorovně (vlastní posuvný kontejner), takže hlavička nemůže lepit
+   * k oknu. Kopie hlavičky v lepivém kontejneru nad tabulkou, posouvaná synchronně s tabulkou.
+   */
+  const mqMobile = window.matchMedia('(max-width: 820px)');
+  function bindStickyHead() {
+    const holder = view.querySelector('.days-sticky');
+    if (!holder) return;
+    const sc = holder.nextElementSibling, table = sc.querySelector('table');
+    const build = () => {
+      if (!holder.isConnected) return;
+      if (!mqMobile.matches) { holder.hidden = true; holder.innerHTML = ''; return; }
+      const ths = [...table.tHead.rows[0].cells];
+      holder.hidden = false;
+      holder.innerHTML = `<table class="days-table" style="width:${table.offsetWidth}px;table-layout:fixed"><thead><tr>${ths.map(th => `<th style="width:${th.getBoundingClientRect().width}px">${th.innerHTML}</th>`).join('')}</tr></thead></table>`;
+      holder.style.marginBottom = `-${table.tHead.offsetHeight + 1}px`;
+      holder.scrollLeft = sc.scrollLeft;
+    };
+    sc.addEventListener('scroll', () => { holder.scrollLeft = sc.scrollLeft; }, { passive: true });
+    new ResizeObserver(build).observe(sc);
+    build();
   }
 
   /** Stín u okrajů vodorovně posuvné tabulky (mobil), ať je vidět, že lze posouvat. */
@@ -137,6 +166,7 @@ export async function renderShifts(view, state) {
       </div>`;
     bind();
     bindScrollShadows();
+    bindStickyHead();
     updateTplSum();
   }
 
@@ -241,14 +271,19 @@ export async function renderShifts(view, state) {
       window.scrollTo(0, y);
       const t2 = view.querySelector('.table-scroll.tall'); if (t2 && sc != null) t2.scrollTop = sc;
     }));
-    view.querySelector('#save-days')?.addEventListener('click', async () => {
+    view.querySelector('#discard-days')?.addEventListener('click', () => { dirty = new Map(); const y = window.scrollY; draw(); window.scrollTo(0, y); });
+    const saveDays = async () => {
       const caps = [...dirty.entries()].map(([k, count]) => { const [day, typeId] = k.split(':').map(Number); return { day, typeId, count }; });
       try {
         await api(`/admin/caps/${capsData.month}`, { method: 'PUT', body: { caps } });
         toast('Změny uloženy', 'success');
+        const y = window.scrollY;
         await reloadMonth();
+        window.scrollTo(0, y);
       } catch (ex) { toast(ex.message, 'error'); }
-    });
+    };
+    view.querySelector('#save-days')?.addEventListener('click', saveDays);
+    view.querySelector('#save-days-bar')?.addEventListener('click', saveDays);
   }
 
   draw();

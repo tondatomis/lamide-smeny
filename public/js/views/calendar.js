@@ -529,7 +529,7 @@ export async function renderCalendar(view, state) {
         </button>
       </div>
       ${data.published ? '</details>' : ''}
-      ${open ? '<p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu. Při převisu rozhodne reorganizace.</p>' : ''}`;
+      ${open ? '<p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu.</p>' : ''}`;
     return html;
   }
 
@@ -612,15 +612,16 @@ export async function renderCalendar(view, state) {
   function bindDay(day, s, refresh) {
     s.body.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', async () => {
       const tid = b.dataset.pick ? Number(b.dataset.pick) : null;
-      if ((data.mine[day] ?? null) === tid) return;
+      if ((data.mine[day] ?? null) === tid) { s.close(); return; }
       s.body.querySelectorAll('[data-pick]').forEach(x => { x.classList.toggle('selected', x === b); x.setAttribute('aria-checked', x === b); });
+      s.close(); // kurýr hned pokračuje dalším dnem
       try {
         const d = await api('/my/pref', { method: 'PUT', body: { month: data.month, day, shiftTypeId: tid } });
-        data = d; draw(); refresh();
+        data = d; draw();
         toast(tid ? 'Směna zvolena' : 'Volba zrušena', 'success', 1400);
       } catch (e) {
         toast(e.message, 'error');
-        if (await reloadLocked(e)) { if (s.el.isConnected) refresh(); } else refresh();
+        await reloadLocked(e);
       }
     }));
     s.body.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {

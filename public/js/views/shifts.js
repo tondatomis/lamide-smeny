@@ -167,8 +167,12 @@ export async function renderShifts(view, state) {
       row.querySelector('[data-daily]').value = draft[tid];
     }));
     view.querySelector('#save-caps')?.addEventListener('click', async () => {
-      if (capsData.hasCaps && !capsData.uniform) {
-        const ok = await confirmDialog({ title: `Uložit garance pro ${monthLower()}?`, text: 'Všechny dny měsíce dostanou stejné počty – rozdílné hodnoty jednotlivých dní budou přepsány.', ok: 'Uložit' });
+      if (capsData.hasCaps) {
+        const ok = await confirmDialog({
+          title: `Přepsat garance pro ${monthLower()}?`,
+          text: `Pro ${esc(monthLower())} už jsou směny vygenerované. Uložením je přepíšete novými počty${capsData.uniform ? '' : ' a rozdílné hodnoty jednotlivých dní se sjednotí'}. Pokud už proběhla Reorganizace, spusťte ji potom znovu.`,
+          ok: 'Přepsat garance', danger: true,
+        });
         if (!ok) return;
       }
       const daily = Object.fromEntries(capTypes().map(t => [t.id, draft[t.id] || 0]));

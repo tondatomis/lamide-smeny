@@ -15,6 +15,8 @@ export async function renderCalendar(view, state) {
   const typeById = () => new Map(data.types.map(t => [t.id, t]));
   const mode = () => (data.run ? (modeByMonth[data.month] || 'reorg') : 'orig');
   const isReorg = () => mode() === 'reorg';
+  // kurýr smí měnit volbu jen v otevřeném okně a dokud rozpis není zveřejněn
+  const canEdit = () => !isAdmin && data.status.state === 'open' && !data.published;
 
   /* ---------- pomocné výpočty ---------- */
   function assignedByDay() {
@@ -53,9 +55,17 @@ export async function renderCalendar(view, state) {
     const selected = Object.keys(data.mine).length;
     const value = data.desired ?? selected;
     const open = data.status.state === 'open';
+    const edit = canEdit();
     const capsAny = Object.keys(data.caps).length > 0;
     const assignedN = Object.keys(data.assigned || {}).length;
+    // mimo otevřené okno bez vlastních voleb nemá karta co ukázat
+    const showCard = open || selected > 0 || assignedN > 0;
+    let notice = '';
+    if (!capsAny) notice = `<div class="notice">${icon('info', 18)}<span>Směny pro tento měsíc zatím nebyly vypsány.</span></div>`;
+    else if (data.published && open) notice = `<div class="notice">${icon('lock', 18)}<span>Rozpis je zveřejněn – volba je uzavřena.</span></div>`;
+    else if (!open) notice = `<div class="notice">${icon('lock', 18)}<span>${data.status.state === 'notyet' ? `Výběr bude možný od ${fmtDate(data.status.opensOn)}.` : 'Výběr pro tento měsíc je uzavřený – zobrazení je jen ke čtení.'}</span></div>`;
     return `
+      ${showCard ? `
       <section class="card desired-card">
         <div class="desired-stats">
           <div class="stat-mini"><span class="stat-num">${selected}</span><span class="stat-lbl">${plural(selected, 'navolená směna', 'navolené směny', 'navolených směn')}</span></div>
@@ -67,15 +77,14 @@ export async function renderCalendar(view, state) {
             <span class="muted small">${data.desired === null ? 'Výchozí = počet navolených' : value > selected ? `Více než navoleno – počítá se max. ${selected}` : 'Vlastní počet'}</span>
           </div>
           <div class="stepper" role="group" aria-label="Kolik směn chci reálně odjet">
-            <button class="icon-btn" data-step="-1" aria-label="Ubrat" ${!open || value <= 0 ? 'disabled' : ''}>${icon('minus', 18)}</button>
+            <button class="icon-btn" data-step="-1" aria-label="Ubrat" ${!edit || value <= 0 ? 'disabled' : ''}>${icon('minus', 18)}</button>
             <output aria-live="polite">${value}</output>
-            <button class="icon-btn" data-step="1" aria-label="Přidat" ${!open || value >= 31 ? 'disabled' : ''}>${icon('plus', 18)}</button>
+            <button class="icon-btn" data-step="1" aria-label="Přidat" ${!edit || value >= 31 ? 'disabled' : ''}>${icon('plus', 18)}</button>
           </div>
-          ${data.desired !== null && open ? `<button class="link-btn" id="desired-reset">Výchozí</button>` : ''}
+          ${data.desired !== null && edit ? `<button class="link-btn" id="desired-reset">Výchozí</button>` : ''}
         </div>
-      </section>
-      ${!capsAny ? `<div class="notice">${icon('info', 18)}<span>Směny pro tento měsíc zatím nebyly vypsány.</span></div>` : ''}
-      ${data.status.state !== 'open' && capsAny ? `<div class="notice">${icon('lock', 18)}<span>${data.status.state === 'notyet' ? `Výběr bude možný od ${fmtDate(data.status.opensOn)}.` : 'Výběr pro tento měsíc je uzavřený – zobrazení je jen ke čtení.'}</span></div>` : ''}`;
+      </section>` : ''}
+      ${notice}`;
   }
 
   /* ---------- admin: akce + souhrn ---------- */
@@ -161,16 +170,19 @@ export async function renderCalendar(view, state) {
     if (!isAdmin) {
       const pref = tmap.get(data.mine[day]);
       const asg = tmap.get(data.assigned?.[day]);
+      const time = (t) => esc(t.label.split(' ')[1]);
       if (data.published && asg) {
+        const changed = pref && pref.id !== asg.id;
+        const down = changed && asg.k < pref.k;
         cls = `has-asg ${kClass(asg.k)}`;
-        inner = `<span class="cell-chip filled ${kClass(asg.k)}">${icon('check', 12)}<b>${asg.k}K</b><i> ${esc(asg.label.split(' ')[1])}</i></span>`;
-        if (pref && pref.id !== asg.id) inner += `<span class="cell-note">chtěl(a) ${esc(pref.label)}</span>`;
+        inner = `<span class="cell-chip filled ${kClass(asg.k)}">${icon('check', 12)}<b>${asg.k}K</b><i> ${time(asg)}</i></span><span class="cell-time">${time(asg)}</span>`;
+        if (changed) inner += `<span class="cell-note chg">${down ? '↓ ' : ''}místo ${esc(pref.label)}</span><span class="chg-dot" aria-hidden="true">${down ? '↓' : ''}</span>`;
       } else if (pref) {
         cls = 'has-pref';
-        inner = `<span class="cell-chip ${kClass(pref.k)}"><b>${pref.k}K</b><i> ${esc(pref.label.split(' ')[1])}</i></span>`;
+        inner = `<span class="cell-chip outline ${kClass(pref.k)}"><b>${pref.k}K</b><i> ${time(pref)}</i></span><span class="cell-time">${time(pref)}</span>`;
         if (data.published) inner += `<span class="cell-note">nepřiděleno</span>`;
-      } else if (capT > 0) {
-        inner = `<span class="cell-free">${capT} ${plural(capT, 'směna', 'směny', 'směn')}</span>`;
+      } else if (capT > 0 && canEdit()) {
+        inner = `<span class="cell-free" title="${capT} ${plural(capT, 'místo', 'místa', 'míst')}">${icon('plus', 14)}</span>`;
       }
       if (!capT && !pref) cls += ' no-shifts';
     } else {
@@ -228,7 +240,7 @@ export async function renderCalendar(view, state) {
     const ks = [...new Set(data.types.map(t => t.k))].sort((a, b) => a - b);
     if (!ks.length) return '';
     return `<div class="legend">${ks.map(k => `<span class="legend-item ${kClass(k)}"><i></i>${k}K</span>`).join('')}
-      ${!isAdmin ? `<span class="legend-sep"></span><span class="legend-item lg-pref"><i></i>zvoleno</span>${data.published ? '<span class="legend-item lg-asg"><i></i>přiděleno</span>' : ''}` : ''}
+      ${!isAdmin ? `<span class="legend-sep"></span><span class="legend-item"><span class="mini-chip outline">K</span>zvoleno</span>${data.published ? '<span class="legend-item"><span class="mini-chip filled">K</span>přiděleno</span>' : ''}` : ''}
       ${isAdmin ? `<span class="legend-sep"></span><span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span><span class="legend-item lg-st over"><i></i>převis</span>
         <span class="legend-sep"></span><span class="muted small">${isReorg() ? 'přiděleno / garance' : 'zvoleno / garance'}</span>` : ''}</div>`;
   }
@@ -399,17 +411,17 @@ export async function renderCalendar(view, state) {
     const caps = data.caps[day] || {};
     const counts = data.prefCounts[day] || {};
     const mine = data.mine[day];
-    const open = data.status.state === 'open';
+    const open = canEdit();
     const tids = Object.keys(caps).map(Number).map(id => tmap.get(id)).filter(Boolean).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
     const asg = data.published ? tmap.get(data.assigned[day]) : null;
     let html = '';
     if (data.published) {
       html += asg
-        ? `<div class="result-banner ${kClass(asg.k)}">${icon('check', 20)}<div><b>Přidělená směna: ${esc(asg.label)}</b>${mine && mine !== asg.id ? `<span>Zvolil(a) jsi ${esc(tmap.get(mine)?.label || '')}</span>` : ''}</div></div>`
+        ? `<div class="result-banner ${kClass(asg.k)}">${icon('check', 20)}<div><b>Přidělená směna: ${esc(asg.label)}</b>${mine && mine !== asg.id ? `<span>${tmap.get(mine) && asg.k < tmap.get(mine).k ? '↓ ' : ''}místo ${esc(tmap.get(mine)?.label || '')} (tvá volba)</span>` : ''}</div></div>`
         : `<div class="result-banner neutral">${icon('info', 20)}<div><b>${mine ? 'Tento den ti směna nebyla přidělena' : 'Tento den nemáš směnu'}</b></div></div>`;
     }
     if (!tids.length) return html + `<div class="empty-sm">${icon('calendar', 28)}<p>Na tento den nejsou vypsané žádné směny.</p></div>`;
-    if (!open) html += `<p class="muted small sheet-note">${icon('lock', 14)} Volba je ${data.status.state === 'notyet' ? 'zatím neotevřená' : 'uzavřená'} – jen ke čtení.</p>`;
+    if (!open) html += `<p class="muted small sheet-note">${icon('lock', 14)} ${data.published && data.status.state === 'open' ? 'Rozpis je zveřejněn – volba je uzavřena.' : `Volba je ${data.status.state === 'notyet' ? 'zatím neotevřená' : 'uzavřená'} – jen ke čtení.`}</p>`;
     html += `<div class="options" role="radiogroup" aria-label="Preferovaná směna">`;
     for (const t of tids) {
       const c = caps[t.id] || 0;
@@ -422,7 +434,7 @@ export async function renderCalendar(view, state) {
           <span class="opt-k">${t.k}K</span>
           <span class="opt-main">
             <span class="opt-title">${esc(t.label)}</span>
-            <span class="opt-sub">Garance ${c} · zvoleno ${n}${over > 0 ? ` · <span class="over">převis +${over}</span>` : ''}</span>
+            <span class="opt-sub">Zvoleno ${n} / ${c} ${plural(c, 'místo', 'místa', 'míst')}${over > 0 ? ` · <span class="over">převis +${over}</span>` : ''}</span>
             <span class="opt-bar ${over > 0 ? 'over' : ''}"><span style="width:${pct}%"></span></span>
           </span>
           <span class="opt-radio" aria-hidden="true">${sel ? icon('check', 16) : ''}</span>
@@ -435,7 +447,7 @@ export async function renderCalendar(view, state) {
           <span class="opt-radio" aria-hidden="true">${!mine ? icon('check', 16) : ''}</span>
         </button>
       </div>
-      <p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu. Při převisu rozhodne reorganizace.</p>`;
+      ${open ? '<p class="muted small sheet-note">Volba je jen preference – víc kurýrů může zvolit stejnou směnu. Při převisu rozhodne reorganizace.</p>' : ''}`;
     return html;
   }
 

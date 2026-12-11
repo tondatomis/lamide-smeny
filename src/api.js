@@ -160,12 +160,19 @@ async function assertOpen(ym) {
   return T.windowStatus(ym, overrides).state === 'open';
 }
 
+async function isPublished(ym) {
+  const { rows } = await pool.query('SELECT published FROM reorg_runs WHERE month = $1', [ym]);
+  return !!rows[0]?.published;
+}
+const LOCKED_MSG = 'Rozpis je zveřejněn – volba je uzavřena';
+
 router.put('/my/pref', requireCourier, wrap(async (req, res) => {
   const { month, day, shiftTypeId } = req.body || {};
   if (!T.isValidMonth(month)) return bad(res, 'Neplatný měsíc');
   const d = Number(day);
   if (!Number.isInteger(d) || d < 1 || d > T.daysInMonth(month)) return bad(res, 'Neplatný den');
   if (!(await assertOpen(month))) return bad(res, 'Volba pro tento měsíc není otevřená', 403);
+  if (await isPublished(month)) return bad(res, LOCKED_MSG, 403);
   if (shiftTypeId === null || shiftTypeId === undefined || shiftTypeId === '') {
     await pool.query('DELETE FROM preferences WHERE courier_id = $1 AND month = $2 AND day = $3', [req.user.id, month, d]);
   } else {
@@ -185,6 +192,7 @@ router.put('/my/desired', requireCourier, wrap(async (req, res) => {
   const { month, count } = req.body || {};
   if (!T.isValidMonth(month)) return bad(res, 'Neplatný měsíc');
   if (!(await assertOpen(month))) return bad(res, 'Volba pro tento měsíc není otevřená', 403);
+  if (await isPublished(month)) return bad(res, LOCKED_MSG, 403);
   if (count === null || count === undefined || count === '') {
     await pool.query('DELETE FROM desired WHERE courier_id = $1 AND month = $2', [req.user.id, month]);
   } else {

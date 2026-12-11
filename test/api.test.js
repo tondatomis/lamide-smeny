@@ -129,4 +129,26 @@ test.describe('API', { skip }, () => {
     r = await call(`/month/${ym}`, { cookie: adminCookie });
     assert.equal(r.json.stats.covered, 4);
   });
+
+  test('po zveřejnění rozpisu je volba kurýra zamčená i v otevřeném okně', async () => {
+    const ym = '2031-05';
+    const t = (await pool.query("INSERT INTO shift_types (k, start_time) VALUES (3, '08:00') RETURNING id")).rows[0].id;
+    const c = await newCourier('Zamčený Kurýr');
+    await pool.query('INSERT INTO caps (month, day, shift_type_id, count) VALUES ($1, 1, $2, 1), ($1, 2, $2, 1)', [ym, t]);
+    await call('/admin/settings/override', { method: 'PUT', body: { month: ym, open: true }, cookie: adminCookie });
+    const login = await call('/login', { method: 'POST', body: { type: 'courier', name: c.name, code: c.code }, ip: '10.7.7.7' });
+    const ck = login.cookie;
+    let r = await call('/my/pref', { method: 'PUT', body: { month: ym, day: 1, shiftTypeId: t }, cookie: ck });
+    assert.equal(r.status, 200);
+    await call(`/admin/reorg/${ym}`, { method: 'POST', body: {}, cookie: adminCookie });
+    await call(`/admin/reorg/${ym}/publish`, { method: 'POST', body: { published: true }, cookie: adminCookie });
+    r = await call('/my/pref', { method: 'PUT', body: { month: ym, day: 2, shiftTypeId: t }, cookie: ck });
+    assert.equal(r.status, 403);
+    r = await call('/my/desired', { method: 'PUT', body: { month: ym, count: 1 }, cookie: ck });
+    assert.equal(r.status, 403);
+    // po skrytí rozpisu lze znovu volit
+    await call(`/admin/reorg/${ym}/publish`, { method: 'POST', body: { published: false }, cookie: adminCookie });
+    r = await call('/my/pref', { method: 'PUT', body: { month: ym, day: 2, shiftTypeId: t }, cookie: ck });
+    assert.equal(r.status, 200);
+  });
 });

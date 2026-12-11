@@ -605,3 +605,7 @@ p .ic, .muted.small .ic { display: inline-block; vertical-align: -3px; margin-ri
   .stat .stat-num { font-size: 20px; }
   .stat .stat-sub { display: none; }
 }
+tbody th, tfoot th { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+tfoot th { background: var(--surface-2); z-index: 2; }
+tr.weekend th { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); }
+thead th:first-child { left: 0; z-index: 3; }

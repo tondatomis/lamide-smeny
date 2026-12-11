@@ -259,6 +259,57 @@ function balanceDowngrades(assignments, typeById) {
   return assignments;
 }
 
+/**
+ * Maximální dosažitelné pokrytí garancí (bez ohledu na ceny): stejný graf jako reorganize()
+ * – kurýr nejvýše `target` směn, v den své preference jen typ se stejným nebo nižším K –
+ * ale čistý max-flow (Dinic). Výsledek = počet pokrytých míst, kterého reorganizace dosáhne.
+ */
+function maxCoverage(input) {
+  const { typeById, caps, prefMap, desired } = normalize(input);
+  const head = [], to = [], cap = [], nxt = [];
+  let n = 2; const S = 0, T = 1;
+  const add = (u, v, c) => {
+    to.push(v); cap.push(c); nxt.push(head[u] ?? -1); head[u] = to.length - 1;
+    to.push(u); cap.push(0); nxt.push(head[v] ?? -1); head[v] = to.length - 1;
+  };
+  const slot = new Map();
+  for (const [d, row] of Object.entries(caps)) for (const [tid, c] of Object.entries(row)) { slot.set(`${d}:${tid}`, n); add(n, T, c); n++; }
+  for (const [cid, prefs] of prefMap) {
+    const target = targetFor(prefs.size, desired[cid]);
+    if (target <= 0) continue;
+    const cn = n++; add(S, cn, target);
+    for (const [d, tid] of prefs) {
+      const row = caps[d]; if (!row) continue;
+      const pref = typeById.get(tid);
+      const cd = n++; add(cn, cd, 1);
+      for (const t of Object.keys(row).map(Number)) if (allowed(pref, typeById.get(t))) add(cd, slot.get(`${d}:${t}`), 1);
+    }
+  }
+  let flow = 0;
+  const level = new Int32Array(n), it = new Int32Array(n);
+  const bfs = () => {
+    level.fill(-1); level[S] = 0; const q = [S];
+    for (let i = 0; i < q.length; i++) for (let e = head[q[i]] ?? -1; e !== -1; e = nxt[e]) if (cap[e] > 0 && level[to[e]] < 0) { level[to[e]] = level[q[i]] + 1; q.push(to[e]); }
+    return level[T] >= 0;
+  };
+  const dfs = (u, f) => {
+    if (u === T) return f;
+    for (; it[u] !== -1; it[u] = nxt[it[u]]) {
+      const e = it[u], v = to[e];
+      if (cap[e] > 0 && level[v] === level[u] + 1) {
+        const got = dfs(v, Math.min(f, cap[e]));
+        if (got > 0) { cap[e] -= got; cap[e ^ 1] += got; return got; }
+      }
+    }
+    return 0;
+  };
+  while (bfs()) {
+    for (let i = 0; i < n; i++) it[i] = head[i] ?? -1;
+    let f; while ((f = dfs(S, Infinity)) > 0) flow += f;
+  }
+  return flow;
+}
+
 /** Statistiky pro aktuální přidělení (i po ručních úpravách). */
 function computeStats(input, assignments) {
   const { typeById, caps, prefMap, desired } = normalize(input);
@@ -304,4 +355,4 @@ function computeStats(input, assignments) {
   };
 }
 
-module.exports = { reorganize, fairCost, computeStats, penalty, allowed, MinCostFlow, targetFor };
+module.exports = { reorganize, maxCoverage, fairCost, computeStats, penalty, allowed, MinCostFlow, targetFor };

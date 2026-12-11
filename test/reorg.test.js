@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { reorganize, targetFor } = require('../src/reorg');
+const { reorganize, targetFor, maxCoverage: maxCoverageSrc } = require('../src/reorg');
 
 const T2 = { id: 1, k: 2, startMin: 5 * 60 + 30 };  // 2K 5:30
 const T3 = { id: 2, k: 3, startMin: 8 * 60 };       // 3K 8:00
@@ -165,6 +165,8 @@ for (const [seed, couriers, days] of [[1, 20, 28], [2, 35, 30], [3, 50, 31], [4,
     const res = reorganize(input);
     const ms = Date.now() - t0;
     checkInvariants(input, res);
+    // maxCoverage ze src (pro kartu „Naplnění“) = nezávislý max-flow = výsledek reorganizace
+    assert.equal(maxCoverageSrc(input), maxCoverage(input));
     assert.ok(ms < 5000, `příliš pomalé: ${ms} ms`);
   });
 }

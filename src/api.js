@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { pool, getSetting, setSetting, tx } = require('./db');
 const { setSession, clearSession, requireAuth, requireAdmin, requireCourier, hashTag } = require('./auth');
 const T = require('./time');
-const { reorganize, computeStats } = require('./reorg');
+const { reorganize, computeStats, maxCoverage } = require('./reorg');
 
 const router = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -139,7 +139,8 @@ async function monthForAdmin(ym) {
     prefCounts: aggregatePrefs(m.prefs),
     couriers,
     stats: m.run ? computeStats(statsInput, m.assignments) : null,
-    original: computeStats(statsInput, []),
+    // původní stav: maxCovered = kolik míst lze nejvýš pokrýt (s downgrady a kýženými počty) – totéž, co dá reorganizace
+    original: { ...computeStats(statsInput, []), maxCovered: maxCoverage(statsInput) },
   };
 }
 

@@ -33,6 +33,8 @@ export async function renderCalendar(view, state) {
   /* ---------- hlavička ---------- */
   function statusPill() {
     const s = data.status;
+    // po zveřejnění je kurýrovi volba uzavřena – zelený štítek by mátl (stav ukazuje „Rozpis zveřejněn“)
+    if (!isAdmin && data.published) return '';
     if (s.state === 'open') return `<span class="pill pill-green">${icon('unlock', 14)}${s.override ? 'Volba ručně otevřena' : `Volba otevřena do ${fmtDate(s.closesOn)}`}</span>`;
     if (s.state === 'notyet') return `<span class="pill pill-gray">${icon('clock', 14)}Volba se otevře ${fmtDate(s.opensOn)}</span>`;
     return `<span class="pill pill-gray">${icon('lock', 14)}Volba uzavřena</span>`;
@@ -88,9 +90,9 @@ export async function renderCalendar(view, state) {
   }
 
   /* ---------- admin: akce + souhrn ---------- */
-  /** Převis = Σ přes dny a typy max(0, zvoleno − garance); naplnění = Σ min(zvoleno, garance). */
+  /** Převis = Σ přes dny a typy max(0, zvoleno − garance). */
   function oversubscription() {
-    let over = 0, fill = 0; const days = new Set();
+    let over = 0; const days = new Set();
     const pc = data.prefCounts || {};
     const allDays = new Set([...Object.keys(data.caps), ...Object.keys(pc)]);
     for (const d of allDays) {
@@ -98,10 +100,9 @@ export async function renderCalendar(view, state) {
       for (const t of new Set([...Object.keys(caps), ...Object.keys(row)])) {
         const n = row[t] || 0, c = caps[t] || 0;
         if (n > c) { over += n - c; days.add(d); }
-        fill += Math.min(n, c);
       }
     }
-    return { over, fill, days: days.size };
+    return { over, days: days.size };
   }
 
   function adminPanel() {
@@ -123,7 +124,8 @@ export async function renderCalendar(view, state) {
       ['Garance', capsTotal, 'směn v měsíci', ''],
       ['Preference', prefsTotal, `${o.perCourier.length} ${plural(o.perCourier.length, 'kurýr', 'kurýři', 'kurýrů')}`, ''],
       ['Převis', ov.over, ov.over ? `${plural(ov.over, 'směna', 'směny', 'směn')} nad garancí · ${ov.days} ${plural(ov.days, 'den', 'dny', 'dní')}` : 'bez převisu', ov.over ? 'warn' : ''],
-      ['Naplnění', capsTotal ? `${Math.round(ov.fill / capsTotal * 100)} %` : '–', 'max. teoretické', ''],
+      // max. dosažitelné pokrytí (max-flow se stejnými pravidly jako reorganizace: downgrady, kýžené počty)
+      ['Naplnění', capsTotal ? `${Math.round((o.maxCovered ?? 0) / capsTotal * 100)} %` : '–', capsTotal ? `max. dosažitelné · ${o.maxCovered ?? 0} z ${capsTotal}` : 'bez garancí', ''],
     ];
     const pub = has && data.run.published;
     // po reorganizaci je hlavní akcí zveřejnění, reorganizace se stává sekundární „Spustit znovu“
@@ -314,6 +316,7 @@ export async function renderCalendar(view, state) {
 
   async function changeMonth(delta) {
     setMonth(addMonths(data.month, delta));
+    desiredPending = false;
     view.querySelector('.cal')?.classList.add('loading');
     try {
       const d = await api(`/month/${state.month}`);
@@ -346,16 +349,39 @@ export async function renderCalendar(view, state) {
     }
   }
 
-  let desiredTimer = null, desiredSeq = 0;
+  /** Po 403 (okno se mezitím zavřelo / rozpis zveřejněn) načte měsíc znovu, aby se UI zamklo. */
+  async function reloadLocked(e) {
+    if (e.status !== 403) return false;
+    try {
+      const d = await api(`/month/${data.month}`);
+      if (d.month === state.month) { data = d; draw(); }
+    } catch { /* toast už ukazuje původní chybu */ }
+    return true;
+  }
+
+  let desiredTimer = null, desiredSeq = 0, desiredPending = false;
+  let savedDesired = null; // poslední hodnota potvrzená serverem
   function saveDesired(v) {
+    if (!desiredPending) savedDesired = data.desired; // data odpovídají serveru
+    desiredPending = true;
     data.desired = v; draw();
     clearTimeout(desiredTimer);
     const seq = ++desiredSeq;
+    const month = data.month;
     desiredTimer = setTimeout(async () => {
+      desiredTimer = null;
       try {
-        const d = await api('/my/desired', { method: 'PUT', body: { month: data.month, count: v } });
-        if (seq === desiredSeq && d.month === data.month) { data = d; draw(); toast('Uloženo', 'success', 1400); }
-      } catch (e) { toast(e.message, 'error'); }
+        const d = await api('/my/desired', { method: 'PUT', body: { month, count: v } });
+        if (d.month === month) savedDesired = d.desired;
+        if (seq === desiredSeq && d.month === data.month) { desiredPending = false; data = d; draw(); toast('Uloženo', 'success', 1400); }
+      } catch (e) {
+        toast(e.message, 'error');
+        if (seq !== desiredSeq || month !== data.month) return;
+        desiredPending = false;
+        // neuloženou hodnotu vrátit zpět; při 403 navíc načíst stav (zamkne krokovač)
+        data.desired = savedDesired; draw();
+        await reloadLocked(e);
+      }
     }, 450);
   }
 
@@ -534,7 +560,10 @@ export async function renderCalendar(view, state) {
         const d = await api('/my/pref', { method: 'PUT', body: { month: data.month, day, shiftTypeId: tid } });
         data = d; draw(); refresh();
         toast(tid ? 'Směna zvolena' : 'Volba zrušena', 'success', 1400);
-      } catch (e) { toast(e.message, 'error'); refresh(); }
+      } catch (e) {
+        toast(e.message, 'error');
+        if (await reloadLocked(e)) { if (s.el.isConnected) refresh(); } else refresh();
+      }
     }));
     s.body.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;

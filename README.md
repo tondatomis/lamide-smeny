@@ -1,6 +1,6 @@
 # LAMIDE Směny
 
-Webová aplikace pro plánování směn kurýrů (rohlik.cz). Kurýři si volí preferované směny,
+Webová aplikace pro plánování směn kurýrů. Kurýři si volí preferované směny,
 administrátor spravuje typy směn a garance a jedním tlačítkem spustí **Reorganizaci** –
 optimální přidělení směn (max. pokrytí garancí, férovost, minimum downgradů).
 

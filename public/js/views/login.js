@@ -20,7 +20,7 @@ export function renderLogin(root, onLogin) {
           <button class="btn btn-primary btn-block btn-lg" type="submit" id="submit">Přihlásit se</button>
         </form>
       </div>
-      <p class="login-foot muted">© LAMIDE · pro rohlik.cz</p>
+      <p class="login-foot muted">© LAMIDE</p>
     </div>`;
   const fields = root.querySelector('#fields');
   const err = root.querySelector('#err');

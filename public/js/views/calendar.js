@@ -485,7 +485,7 @@ export async function renderCalendar(view, state) {
         <button class="option ${sel ? 'selected' : ''} ${kClass(t.k)}" role="radio" aria-checked="${sel}" data-pick="${t.id}" ${open ? '' : 'disabled'}>
           <span class="opt-k">${t.k}K</span>
           <span class="opt-main">
-            <span class="opt-title">${esc(t.label)}</span>
+            <span class="opt-title opt-time">${esc(t.label.split(" ")[1] || t.label)}</span>
           </span>
           <span class="opt-radio" aria-hidden="true">${sel ? icon('check', 16) : ''}</span>
         </button>`;

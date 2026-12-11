@@ -1,22 +1,43 @@
 import { icon } from '../icons.js';
-import { api, esc, toast, sheet, confirmDialog, normText, MONTHS, plural } from '../ui.js';
+import { api, esc, toast, sheet, confirmDialog, normText, plural, monthTitle, addMonths } from '../ui.js';
 
 // řazení podle příjmení (poslední slovo jména), pak celého jména – česká abeceda (Č za C, Ch za H…)
 const surname = (n) => n.trim().split(/\s+/).slice(-1)[0];
 const bySurname = (a, b) => surname(a.name).localeCompare(surname(b.name), 'cs') || a.name.localeCompare(b.name, 'cs');
 
-export async function renderCouriers(view, state) {
-  const ym = state?.month;
-  const [list, monthData] = await Promise.all([
-    api('/admin/couriers'),
-    ym ? api(`/month/${ym}`).catch(() => null) : null,
-  ]);
+/**
+ * Měsíc, ke kterému se vztahuje přehled navolených směn: nejbližší měsíc otevřený k volbě
+ * (automatické okno 1.–7. = příští měsíc, nebo ručně otevřený ≥ tento měsíc), jinak příští měsíc.
+ * Nezávisí na naposledy prohlíženém měsíci v kalendáři.
+ */
+function focusMonth(settings) {
+  const cur = settings.today.slice(0, 7);
+  const next = addMonths(cur, 1);
+  const autoOpen = Number(settings.today.slice(8, 10)) <= 7;
+  const open = settings.overrides.filter(m => m >= cur);
+  if (autoOpen) open.push(next);
+  open.sort();
+  return { ym: open[0] || next, open: open.length > 0 };
+}
+
+export async function renderCouriers(view) {
+  const [list, settings] = await Promise.all([api('/admin/couriers'), api('/admin/settings')]);
+  const focus = focusMonth(settings);
+  const ym = focus.ym;
+  const monthData = await api(`/month/${ym}`).catch(() => null);
   let couriers = list.couriers.sort(bySurname);
   let filter = '';
-  // počet navolených směn v aktuálně zvoleném měsíci (typicky příští měsíc)
-  const prefN = new Map();
+  const prefN = new Map(), asgN = new Map();
   for (const p of monthData?.prefs || []) prefN.set(p.courierId, (prefN.get(p.courierId) || 0) + 1);
-  const monthName = ym ? MONTHS[Number(ym.slice(5)) - 1].toLowerCase() : '';
+  const published = !!monthData?.run?.published;
+  if (published) for (const a of monthData.assignments || []) asgN.set(a.courierId, (asgN.get(a.courierId) || 0) + 1);
+  const monthName = monthTitle(ym);
+  const monthState = published ? 'rozpis zveřejněn' : monthData?.status?.state === 'open' ? 'volba otevřena' : monthData?.status?.state === 'notyet' ? 'volba zatím neotevřena' : 'volba uzavřena';
+  const monthInfo = (c) => {
+    const n = prefN.get(c.id) || 0;
+    const txt = `${n} ${plural(n, 'navolená', 'navolené', 'navolených')}${published ? ` · ${asgN.get(c.id) || 0} přiděleno` : ''}`;
+    return `<span class="month-info ${n || asgN.get(c.id) ? '' : 'none'}" title="${esc(monthName)}">${txt}</span>`;
+  };
 
   const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 
@@ -31,7 +52,7 @@ export async function renderCouriers(view, state) {
         <div class="list-main">
           <span class="list-title">${esc(c.name)}${c.active ? '' : ' <span class="tag">neaktivní</span>'}</span>
           <span class="list-sub">ID <button class="code-btn mono" data-copy="${c.code}" title="Kopírovat ID">${c.code}${icon('copy', 13)}</button>
-            ${monthData && c.active ? `<span class="month-info ${prefN.get(c.id) ? '' : 'none'}" title="Navolené směny pro ${esc(monthName)}">· ${esc(monthName)}: ${prefN.get(c.id) || 0} ${plural(prefN.get(c.id) || 0, 'navolená', 'navolené', 'navoleno')}</span>` : ''}</span>
+            ${monthData && c.active ? `<span class="sep" aria-hidden="true">·</span>${monthInfo(c)}` : ''}</span>
         </div>
         <div class="list-actions">
           <button class="icon-btn sm" data-menu="${c.id}" aria-haspopup="menu" aria-expanded="false" aria-label="Akce pro ${esc(c.name)}" title="Další akce">${icon('more', 20)}</button>
@@ -54,6 +75,7 @@ export async function renderCouriers(view, state) {
           <p class="muted small">Systém vygeneruje unikátní 5místné ID, kterým se kurýr spolu se jménem přihlásí.</p>
         </section>
         <section class="card section flush with-menu">
+          ${monthData ? `<div class="list-month">${icon('calendar', 16)}<span>Směny pro <b>${esc(monthName.toLowerCase())}</b> · ${esc(monthState)}</span></div>` : ''}
           <div class="search-wrap"><input type="search" id="search" placeholder="Hledat jméno nebo ID" value="${esc(filter)}" aria-label="Hledat kurýra"></div>
           <div id="list">${listHtml()}</div>
         </section>

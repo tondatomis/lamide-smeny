@@ -42,7 +42,7 @@ app.use('/api', express.json({ limit: '1mb' }), loadUser, (req, res, next) => {
   next();
 }, api);
 
-app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', etag: true, lastModified: true, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
 app.use((err, _req, res, _next) => {

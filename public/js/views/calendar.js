@@ -65,19 +65,39 @@ export async function renderCalendar(view, state) {
   }
 
   /* ---------- admin: akce + souhrn ---------- */
-  /** Převis = Σ přes dny a typy max(0, zvoleno − garance). */
-  function oversubscription() {
-    let over = 0; const days = new Set();
-    const pc = data.prefCounts || {};
-    const allDays = new Set([...Object.keys(data.caps), ...Object.keys(pc)]);
-    for (const d of allDays) {
-      const caps = data.caps[d] || {}, row = pc[d] || {};
-      for (const t of new Set([...Object.keys(caps), ...Object.keys(row)])) {
-        const n = row[t] || 0, c = caps[t] || 0;
-        if (n > c) { over += n - c; days.add(d); }
+  /**
+   * Kolik garancí dne lze pokrýt preferencemi při povolených downgradech (4K→3K/2K, 3K→2K, žádný upgrade).
+   * caps: {typeId: počet}, counts: {typeId: počet zájemců}. Vrací { covered, shortKs: [K s nenaplněnou garancí] }.
+   */
+  function achievable(caps, counts, tmap) {
+    const capK = {}, prefK = {};
+    for (const [t, c] of Object.entries(caps)) { const ty = tmap.get(Number(t)); if (ty) capK[ty.k] = (capK[ty.k] || 0) + c; }
+    for (const [t, n] of Object.entries(counts)) { const ty = tmap.get(Number(t)); if (ty) prefK[ty.k] = (prefK[ty.k] || 0) + n; }
+    const ks = [...new Set([...Object.keys(capK), ...Object.keys(prefK)].map(Number))].sort((a, b) => a - b);
+    let covered = 0; const shortKs = [];
+    for (const k of [...ks].reverse()) {          // nejvyšší K první, bere zájemce s nejnižším možným K
+      let need = capK[k] || 0;
+      for (const pk of ks) {
+        if (pk < k || !need) continue;
+        const use = Math.min(need, prefK[pk] || 0);
+        prefK[pk] = (prefK[pk] || 0) - use; need -= use; covered += use;
       }
+      if (need > 0) shortKs.push(k);
     }
-    return { over, days: days.size };
+    return { covered, shortKs: shortKs.sort((a, b) => a - b) };
+  }
+
+  /** Počet dnů, kdy preference nepokryjí garance (Σ min(zvoleno, garance) < Σ garance). */
+  function oversubscription() {
+    let shortDays = 0;
+    const pc = data.prefCounts || {};
+    const tmap = typeById();
+    for (const d of Object.keys(data.caps)) {
+      const caps = data.caps[d] || {}, row = pc[d] || {};
+      const capT = Object.values(caps).reduce((a, c) => a + c, 0);
+      if (capT > 0 && achievable(caps, row, tmap).covered < capT) shortDays++;
+    }
+    return { shortDays };
   }
 
   function adminPanel() {
@@ -98,7 +118,7 @@ export async function renderCalendar(view, state) {
     ] : [
       ['Garance', capsTotal, 'směn v měsíci', ''],
       ['Preference', prefsTotal, `${o.perCourier.length} ${plural(o.perCourier.length, 'kurýr', 'kurýři', 'kurýrů')}`, ''],
-      ['Převis', ov.over, ov.over ? `${plural(ov.over, 'směna', 'směny', 'směn')} nad garancí · ${ov.days} ${plural(ov.days, 'den', 'dny', 'dní')}` : 'bez převisu', ov.over ? 'warn' : ''],
+      ['Dny bez naplnění', ov.shortDays, ov.shortDays ? `${plural(ov.shortDays, 'den', 'dny', 'dní')} s chybějícími lidmi` : 'všechny dny naplněné', ov.shortDays ? 'warn' : 'good'],
       // max. dosažitelné pokrytí (max-flow se stejnými pravidly jako reorganizace: downgrady, kýžené počty)
       ['Naplnění', capsTotal ? `${Math.round((o.maxCovered ?? 0) / capsTotal * 100)} %` : '–', capsTotal ? `max. dosažitelné · ${o.maxCovered ?? 0} z ${capsTotal}` : 'bez garancí', ''],
     ];
@@ -171,29 +191,33 @@ export async function renderCalendar(view, state) {
       const row = src[day] || {};
       const n = Object.values(row).reduce((a, l) => a + l.length, 0);
       if (capT > 0 || n > 0) {
-        // pokrytí po typech: Σ min(obsazeno, garance) – celkový součet by schoval chybějící typ za převisem jiného
-        let covered = 0;
-        for (const t of Object.keys(caps)) covered += Math.min((row[t] || []).length, caps[t]);
+        // reorganizace: skutečně přidělené v rámci garancí; původní: kolik garancí lze preferencemi pokrýt (s downgrady)
+        let covered = 0, shortKs = [];
+        if (isReorg()) {
+          for (const t of Object.keys(caps)) covered += Math.min((row[t] || []).length, caps[t]);
+        } else {
+          const counts = Object.fromEntries(Object.entries(row).map(([t, l]) => [t, l.length]));
+          ({ covered, shortKs } = achievable(caps, counts, tmap));
+        }
         const pct = capT ? Math.round(covered / capT * 100) : 100;
-        // zelená = plné, oranžová/červená = chybí lidi (pod garancí), šedá = převis (nad garancí)
-        const st = covered < capT ? (isReorg() && covered < capT * 0.75 ? 'under bad' : 'under') : n > capT ? 'over' : 'full';
+        // zelená = garance naplněna (víc zájemců nevadí), oranžová/červená = chybí lidi
+        const st = covered < capT ? (isReorg() && covered < capT * 0.75 ? 'under bad' : 'under') : 'full';
         const tids = [...new Set([...Object.keys(caps), ...Object.keys(row)].map(Number))].sort((a, b) => {
           const A = tmap.get(a), B = tmap.get(b); return A.k - B.k || A.startMin - B.startMin;
         });
-        const problemKs = [];
-        for (const t of tids) {
+        const problemKs = isReorg() ? [] : shortKs;
+        if (isReorg()) for (const t of tids) {
           const ty = tmap.get(t);
           if ((row[t] || []).length < (caps[t] || 0) && !problemKs.includes(ty.k)) problemKs.push(ty.k);
         }
-        // číslo i pruh ukazují totéž: pokrytí Σ min(obsazeno, garance) / garance; převis zvlášť jako +N
-        const extra = n - covered;
+        // číslo i pruh ukazují totéž: pokrytí Σ min(obsazeno, garance) / garance
         inner = `
-          <div class="cell-ratio ${st}" title="${isReorg() ? 'Přiděleno' : 'Zvoleno'} v rámci garancí ${covered} z ${capT}${extra > 0 ? `, navíc ${extra} nad garancí` : ''}"><b>${covered}</b><span>/${capT}</span>${extra > 0 ? `<em>+${extra}</em>` : ''}</div>
+          <div class="cell-ratio ${st}" title="${isReorg() ? 'Přiděleno' : 'Zvoleno'} v rámci garancí ${covered} z ${capT}"><b>${covered}</b><span>/${capT}</span></div>
           <div class="cell-bar ${st}" aria-hidden="true"><span style="width:${pct}%"></span></div>
           ${problemKs.length ? `<span class="cell-dots" aria-hidden="true">${problemKs.slice(0, 3).map(k => `<i class="${kClass(k)}"></i>`).join('')}</span>` : ''}
           <ul class="cell-types">${tids.map(t => {
             const ty = tmap.get(t); const c = caps[t] || 0; const k = (row[t] || []).length;
-            return `<li class="${kClass(ty.k)}"><i></i><span>${ty.k}K ${esc(ty.label.split(' ')[1])}</span><b class="${k > c ? 'over' : k < c ? 'under' : ''}">${k}/${c}</b></li>`;
+            return `<li class="${kClass(ty.k)}"><i></i><span>${ty.k}K ${esc(ty.label.split(' ')[1])}</span><b class="${isReorg() && k < c ? 'under' : ''}">${k}/${c}</b></li>`;
           }).join('')}</ul>`;
         cls = `st-${st.split(' ')[0]}`;
       } else cls = 'no-shifts';
@@ -228,7 +252,7 @@ export async function renderCalendar(view, state) {
       groups.push(`<span class="legend-item"><span class="mini-chip outline">K</span>zvoleno</span>${data.published ? `<span class="legend-item"><span class="mini-chip filled">K</span>přiděleno</span>
         <span class="legend-item lg-chg"><i></i>změna</span>` : ''}`);
     } else {
-      groups.push(`<span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span>${isReorg() ? '<span class="legend-item lg-st bad"><i></i>chybí víc než ¼</span>' : ''}<span class="legend-item lg-st over"><i></i>převis</span>`);
+      groups.push(`<span class="legend-item lg-st full"><i></i>plné</span><span class="legend-item lg-st under"><i></i>chybí lidi</span>${isReorg() ? '<span class="legend-item lg-st bad"><i></i>chybí víc než ¼</span>' : ''}`);
       groups.push(`<span class="legend-item legend-note">${isReorg() ? 'přiděleno / garance' : 'zvoleno / garance'}</span>`);
     }
     return `<div class="legend">${groups.map(g => `<span class="legend-group">${g}</span>`).join('')}</div>`;
@@ -432,8 +456,8 @@ export async function renderCalendar(view, state) {
   }
 
   /* ---------- detail dne ---------- */
-  // stejné barvy jako kalendář: zelená = plné, oranžová = chybí lidi, šedá = převis
-  const covClass = (n, c) => (n > c ? 'over' : n === c ? 'full' : 'under');
+  // stejné barvy jako kalendář: zelená = garance naplněna, oranžová = chybí lidi
+  const covClass = (n, c) => (n >= c ? 'full' : 'under');
 
   function openDaySheet(day) {
     const title = dayTitle(data.month, day, data.firstWeekday);
@@ -450,8 +474,9 @@ export async function renderCalendar(view, state) {
         // stejné číslo jako v buňce kalendáře: Σ min(obsazeno, garance)
         const row = (isReorg() ? assignedByDay() : prefsByDay())[day] || {};
         let covered = 0;
-        for (const [t, c] of Object.entries(data.caps[day])) covered += Math.min((row[t] || []).length, c);
-        subTxt += ` · pokryto ${covered} z ${capT}`;
+        if (isReorg()) for (const [t, c] of Object.entries(data.caps[day])) covered += Math.min((row[t] || []).length, c);
+        else covered = achievable(data.caps[day], Object.fromEntries(Object.entries(row).map(([t, l]) => [t, l.length])), typeById()).covered;
+        subTxt += ` · ${isReorg() ? 'pokryto' : 'lze pokrýt'} ${covered} z ${capT}`;
       }
       sub.textContent = subTxt;
       bindDay(day, s, refresh);
@@ -507,7 +532,7 @@ export async function renderCalendar(view, state) {
       const list = (p[t.id] || []).map(id => names.get(id) || `#${id}`).sort((a, b) => a.localeCompare(b, 'cs'));
       const c = caps[t.id] || 0;
       return `<section class="type-block ${kClass(t.k)}">
-        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count ${covClass(list.length, c)}">${list.length} / ${c}</span></header>
+        <header><span class="chip ${kClass(t.k)}">${esc(t.label)}</span><span class="tb-count">${list.length} / ${c}</span></header>
         ${list.length ? `<ul class="people">${list.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="muted small">Nikdo nezvolil</p>'}
       </section>`;
     }).join('')}</div>`;

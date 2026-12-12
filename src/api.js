@@ -258,13 +258,6 @@ admin.patch('/shift-types/:id', wrap(async (req, res) => {
 
 admin.delete('/shift-types/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
-  // smazaný typ zmizí z garancí, preferencí i přidělení pro aktuální a budoucí měsíce; minulé měsíce zůstanou jako historie
-  const fromMonth = T.currentMonth();
-  await tx(async (c) => {
-    await c.query('DELETE FROM caps WHERE shift_type_id = $1 AND month >= $2', [id, fromMonth]);
-    await c.query('DELETE FROM preferences WHERE shift_type_id = $1 AND month >= $2', [id, fromMonth]);
-    await c.query('DELETE FROM assignments WHERE shift_type_id = $1 AND month >= $2', [id, fromMonth]);
-  });
   const used = await pool.query(`SELECT (SELECT count(*) FROM caps WHERE shift_type_id = $1) + (SELECT count(*) FROM preferences WHERE shift_type_id = $1)
                                   + (SELECT count(*) FROM assignments WHERE shift_type_id = $1) AS n`, [id]);
   if (Number(used.rows[0].n) > 0) {
@@ -345,8 +338,15 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
     if (!Number.isInteger(n) || n < 0 || n > 999) return bad(res, 'Počet směn denně musí být celé číslo 0–999');
     if (n > 0) clean[tid] = n;
   }
+  // typy odebrané křížkem: pryč z měsíce včetně voleb kurýrů a přidělení
+  const removed = (Array.isArray(req.body?.removed) ? req.body.removed : []).map(Number).filter(id => known.has(id));
+  for (const id of removed) delete clean[id];
   const days = T.daysInMonth(ym);
   await tx(async (c) => {
+    if (removed.length) {
+      await c.query('DELETE FROM preferences WHERE month = $1 AND shift_type_id = ANY($2::int[])', [ym, removed]);
+      await c.query('DELETE FROM assignments WHERE month = $1 AND shift_type_id = ANY($2::int[])', [ym, removed]);
+    }
     await c.query('DELETE FROM caps WHERE month = $1', [ym]);
     const vals = [], params = [ym];
     for (let d = 1; d <= days; d++) for (const [tid, n] of Object.entries(clean)) {
@@ -355,6 +355,11 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
     }
     if (vals.length) await c.query(`INSERT INTO caps (month, day, shift_type_id, count) VALUES ${vals.join(',')}`, params);
   });
+  // typ, který už nemá garance v žádném aktuálním ani budoucím měsíci, se archivuje (zmizí z nabídky)
+  if (removed.length) {
+    await pool.query(`UPDATE shift_types SET active = false WHERE id = ANY($1::int[])
+      AND NOT EXISTS (SELECT 1 FROM caps WHERE caps.shift_type_id = shift_types.id AND caps.month >= $2)`, [removed, T.currentMonth()]);
+  }
   await setSetting('caps_daily', clean);
   const m = await loadMonth(ym);
   res.json({ ok: true, caps: m.caps, daily: clean, hasCaps: Object.keys(m.caps).length > 0, uniform: true });

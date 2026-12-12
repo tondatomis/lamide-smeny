@@ -35,17 +35,20 @@ export async function renderShifts(view, state) {
 
   // počty „směn denně“ v editoru (typeId -> n); výchozí = uložené hodnoty měsíce (nebo návrh z posledního uložení)
   let draft = {};
-  const resetDraft = () => { draft = Object.fromEntries(capTypes().map(t => [t.id, capsData.daily?.[t.id] || 0])); };
+  // typy odebrané křížkem – projeví se až po „Vygenerovat směny“
+  let removed = new Set();
+  const resetDraft = () => { removed = new Set(); draft = Object.fromEntries(capTypes().map(t => [t.id, capsData.daily?.[t.id] || 0])); };
   // typy v editoru: aktivní + ty, které už mají v měsíci garance (i archivované)
   const capTypes = () => {
     const ids = new Set(active().map(t => t.id));
     for (const row of Object.values(capsData.caps)) for (const t of Object.keys(row)) ids.add(Number(t));
     const all = new Map([...capsData.types, ...typesAll].map(t => [t.id, t]));
-    return [...all.values()].filter(t => ids.has(t.id)).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
+    return [...all.values()].filter(t => ids.has(t.id) && !removed.has(t.id)).sort((a, b) => a.k - b.k || a.startMin - b.startMin);
   };
   const monthLower = () => monthTitle(capsData.month).toLowerCase();
   const shiftsWord = (n) => plural(n, 'směna', 'směny', 'směn');
   const isDirty = () => {
+    if (removed.size) return true;
     const vals = capTypes().map(t => [t.id, draft[t.id] || 0]);
     if (!capsData.hasCaps) return vals.some(([, v]) => v > 0);
     if (!capsData.uniform) return true;
@@ -79,13 +82,13 @@ export async function renderShifts(view, state) {
                 <button type="button" class="icon-btn" data-step="1" aria-label="Přidat ${esc(t.label)}" ${v >= 999 ? 'disabled' : ''}>${icon('plus', 18)}</button>
               </div>
               <div class="caps-sum" role="cell" data-sum="${t.id}">= ${v * days} ${shiftsWord(v * days)} v měsíci</div>
-              <div class="caps-del" role="cell">${t.active ? `<button type="button" class="icon-btn sm danger" data-del-type="${t.id}" aria-label="Smazat typ ${esc(t.label)}" title="Smazat typ směny">${icon('close', 18)}</button>` : ''}</div>
+              <div class="caps-del" role="cell"><button type="button" class="icon-btn sm danger" data-remove-type="${t.id}" aria-label="Odebrat ${esc(t.label)}" title="Odebrat typ směny">${icon('close', 18)}</button></div>
             </div>`;
           }).join('')}
         </div>
         <div class="section-foot caps-foot">
           <span class="caps-total" id="caps-total">Celkem <b>${perDay}</b> ${plural(perDay, 'směna', 'směny', 'směn')} denně · <b>${perDay * days}</b> ${shiftsWord(perDay * days)} v měsíci (${days} dní)</span>
-          <button class="btn btn-primary" id="save-caps" ${dirty ? '' : 'disabled'}>${icon('check', 18)}Uložit garance pro ${esc(monthLower())}</button>
+          <button class="btn btn-primary" id="save-caps" ${dirty ? '' : 'disabled'}>${icon('check', 18)}Vygenerovat směny pro ${esc(monthLower())}</button>
         </div>
       </section>`;
   }
@@ -143,6 +146,10 @@ export async function renderShifts(view, state) {
         await reloadMonth();
       } catch (ex) { toast(ex.message, 'error'); }
     }));
+    view.querySelectorAll('[data-remove-type]').forEach(b => b.addEventListener('click', () => {
+      removed.add(Number(b.dataset.removeType));
+      const y = window.scrollY; draw(); window.scrollTo(0, y);
+    }));
     view.querySelectorAll('[data-restore-type]').forEach(b => b.addEventListener('click', async () => {
       try {
         await api(`/admin/shift-types/${b.dataset.restoreType}`, { method: 'PATCH', body: { active: true } });
@@ -169,16 +176,17 @@ export async function renderShifts(view, state) {
     view.querySelector('#save-caps')?.addEventListener('click', async () => {
       if (capsData.hasCaps) {
         const ok = await confirmDialog({
-          title: `Přepsat garance pro ${monthLower()}?`,
-          text: `Pro ${esc(monthLower())} už jsou směny vygenerované. Uložením je přepíšete novými počty${capsData.uniform ? '' : ' a rozdílné hodnoty jednotlivých dní se sjednotí'}. Pokud už proběhla Reorganizace, spusťte ji potom znovu.`,
-          ok: 'Přepsat garance', danger: true,
+          title: `Přepsat směny pro ${monthLower()}?`,
+          text: `Pro ${esc(monthLower())} už jsou směny vygenerované. Novým vygenerováním je přepíšete${removed.size ? ' a odebrané typy směn zmizí z kalendáře i z voleb kurýrů' : ''}${capsData.uniform ? '' : '; rozdílné hodnoty jednotlivých dní se sjednotí'}. Pokud už proběhla Reorganizace, spusťte ji potom znovu.`,
+          ok: 'Přepsat směny', danger: true,
         });
         if (!ok) return;
       }
       const daily = Object.fromEntries(capTypes().map(t => [t.id, draft[t.id] || 0]));
       try {
-        await api(`/admin/caps/${capsData.month}/generate`, { method: 'POST', body: { daily } });
-        toast(`Garance pro ${monthLower()} uloženy`, 'success');
+        await api(`/admin/caps/${capsData.month}/generate`, { method: 'POST', body: { daily, removed: [...removed] } });
+        typesAll = (await api('/admin/shift-types')).types;
+        toast(`Směny pro ${monthLower()} vygenerovány`, 'success');
         const y = window.scrollY;
         await reloadMonth();
         window.scrollTo(0, y);

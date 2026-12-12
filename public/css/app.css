@@ -772,3 +772,4 @@ thead th:first-child { left: 0; z-index: 3; }
 
 .caps-del { display: flex; justify-content: flex-end; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.add-row-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }

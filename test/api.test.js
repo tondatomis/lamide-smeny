@@ -217,4 +217,27 @@ test.describe('API', { skip }, () => {
     r = await call(`/admin/caps/${ym}/generate`, { method: 'POST', body: { template: {} }, cookie: adminCookie });
     assert.equal(r.status, 400);
   });
+
+  test('set směn je pro každý měsíc vlastní (rows), prázdný měsíc se předvyplní', async () => {
+    const a = '2031-06', b = '2031-07';
+    let r = await call(`/admin/caps/${a}/generate`, { method: 'POST', body: { rows: [{ k: 2, startTime: '5:30', count: 2 }, { k: 4, startTime: '9:00', count: 1 }] }, cookie: adminCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.rows.map(x => [x.label, x.count]), [['2K 5:30', 2], ['4K 9:00', 1]]);
+    // nový měsíc: návrh = set posledního vygenerovaného měsíce
+    r = await call(`/admin/caps/${b}`, { cookie: adminCookie });
+    assert.equal(r.json.hasCaps, false);
+    assert.deepEqual(r.json.rows.map(x => x.label), ['2K 5:30', '4K 9:00']);
+    // červenec dostane jiný set, červen se nezmění
+    r = await call(`/admin/caps/${b}/generate`, { method: 'POST', body: { rows: [{ k: 3, startTime: '7:00', count: 3 }] }, cookie: adminCookie });
+    assert.equal(r.status, 200);
+    r = await call(`/admin/caps/${b}`, { cookie: adminCookie });
+    assert.deepEqual(r.json.types.map(t => t.label), ['3K 7:00']);
+    r = await call(`/admin/caps/${a}`, { cookie: adminCookie });
+    assert.deepEqual(r.json.types.map(t => t.label), ['2K 5:30', '4K 9:00']);
+    // duplicitní a neplatné řádky
+    r = await call(`/admin/caps/${a}/generate`, { method: 'POST', body: { rows: [{ k: 2, startTime: '5:30', count: 1 }, { k: 2, startTime: '05:30', count: 1 }] }, cookie: adminCookie });
+    assert.equal(r.status, 400);
+    r = await call(`/admin/caps/${a}/generate`, { method: 'POST', body: { rows: [{ k: 6, startTime: '5:30', count: 1 }] }, cookie: adminCookie });
+    assert.equal(r.status, 400);
+  });
 });

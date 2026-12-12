@@ -1,5 +1,5 @@
 import { icon } from '../icons.js';
-import { api, esc, toast, confirmDialog, monthTitle, addMonths, kClass, plural } from '../ui.js';
+import { api, esc, toast, confirmDialog, sheet, monthTitle, addMonths, kClass, plural, WD_SHORT } from '../ui.js';
 import { setMonth } from '../app.js';
 
 /**
@@ -15,11 +15,13 @@ export async function renderShifts(view, state) {
   const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
   const sortRows = (list) => list.sort((a, b) => a.k - b.k || toMin(a.startTime) - toMin(b.startTime));
 
-  // návrh: [{ k, startTime, count }]
+  // návrh: [{ k, startTime, count, days }] – days = null → celý měsíc, jinak seznam vybraných dnů
   let rows = [];
-  const savedSig = () => capsData.hasCaps ? sortRows((capsData.rows || []).map(r => ({ ...r }))).map(r => `${keyOf(r)}=${r.count}`).join(',') : '';
-  const resetDraft = () => { rows = sortRows((capsData.rows || []).map(r => ({ k: r.k, startTime: r.startTime, count: r.count }))); };
-  const draftSig = () => rows.filter(r => r.count > 0).map(r => `${keyOf(r)}=${r.count}`).join(',');
+  const sig = (list) => list.filter(r => r.count > 0).map(r => `${keyOf(r)}=${r.count}@${r.days ? r.days.join('.') : '*'}`).join(',');
+  const savedSig = () => capsData.hasCaps ? sig(sortRows((capsData.rows || []).map(r => ({ ...r })))) : '';
+  const resetDraft = () => { rows = sortRows((capsData.rows || []).map(r => ({ k: r.k, startTime: r.startTime, count: r.count, days: r.days ? [...r.days] : null }))); };
+  const draftSig = () => sig(rows);
+  const nDays = (r) => r.days ? r.days.length : capsData.days;
   const isDirty = () => {
     if (!capsData.hasCaps) return rows.some(r => r.count > 0);
     if (!capsData.uniform) return true;
@@ -28,11 +30,16 @@ export async function renderShifts(view, state) {
 
   const monthLower = () => monthTitle(capsData.month).toLowerCase();
   const shiftsWord = (n) => plural(n, 'směna', 'směny', 'směn');
-  const totalText = (perDay, days) => `Celkem <b>${perDay}</b> ${plural(perDay, 'směna', 'směny', 'směn')} denně · <b>${perDay * days}</b> ${shiftsWord(perDay * days)} v měsíci (${days} dní)`;
+  const totalText = () => {
+    const days = capsData.days;
+    const month = rows.reduce((a, r) => a + r.count * nDays(r), 0);
+    if (rows.some(r => r.days)) return `Celkem <b>${month}</b> ${shiftsWord(month)} v měsíci (${days} dní)`;
+    const perDay = rows.reduce((a, r) => a + r.count, 0);
+    return `Celkem <b>${perDay}</b> ${plural(perDay, 'směna', 'směny', 'směn')} denně · <b>${month}</b> ${shiftsWord(month)} v měsíci (${days} dní)`;
+  };
+  const dayWord = (n) => plural(n, 'den', 'dny', 'dní');
 
   function card() {
-    const days = capsData.days;
-    const perDay = rows.reduce((a, r) => a + r.count, 0);
     let note = '';
     if (!capsData.hasCaps && rows.length) note = `${icon('info', 16)}<span>${esc(monthTitle(capsData.month))} zatím nemá vygenerované směny. Předvyplněno podle posledního vygenerovaného měsíce.</span>`;
     else if (!capsData.hasCaps) note = `${icon('info', 16)}<span>${esc(monthTitle(capsData.month))} zatím nemá vygenerované směny. Přidejte první směnu níže.</span>`;
@@ -40,21 +47,29 @@ export async function renderShifts(view, state) {
     return `
       <section class="card section">
         <div class="section-head">
-          <div><h2>Směny na ${esc(monthLower())}</h2><p class="muted small">Kolik směn každého typu je potřeba denně. Platí pro všechny dny v měsíci.</p></div>
+          <div><h2>Směny na ${esc(monthLower())}</h2><p class="muted small">Kolik směn každého typu je potřeba denně. Platí pro celý měsíc, nebo jen pro dny, které vyberete.</p></div>
         </div>
         ${note ? `<p class="notice">${note}</p>` : ''}
         ${rows.length ? `<div class="caps-list" role="table" aria-label="Směny – počet směn denně">
           <div class="caps-head" role="row"><span role="columnheader">Typ směny</span><span role="columnheader">Počet směn denně</span><span role="columnheader" class="caps-sum-h">V měsíci</span><span role="columnheader" class="sr-only">Odebrat</span></div>
           ${rows.map((r, i) => {
-            const v = r.count, lab = esc(labelOf(r));
+            const v = r.count, lab = esc(labelOf(r)), n = nDays(r);
             return `<div class="caps-row ${v ? '' : 'zero'}" role="row" data-cap-row="${i}">
-              <div class="caps-type" role="rowheader"><span class="chip ${kClass(r.k)}">${lab}</span></div>
+              <div class="caps-type" role="rowheader"><span class="chip ${kClass(r.k)}">${lab}</span>
+                <div class="caps-when">
+                  <div class="segmented sm" role="group" aria-label="${lab} – platnost">
+                    <button type="button" class="${r.days ? '' : 'active'}" data-scope="all" aria-pressed="${!r.days}">Celý měsíc</button>
+                    <button type="button" class="${r.days ? 'active' : ''}" data-scope="pick" aria-pressed="${!!r.days}">Výběr</button>
+                  </div>
+                  ${r.days ? `<button type="button" class="link-btn" data-scope="pick" title="Upravit vybrané dny" aria-label="Upravit vybrané dny (${n} ${dayWord(n)})">${n} ${dayWord(n)}${icon('edit', 14)}</button>` : ''}
+                </div>
+              </div>
               <div class="stepper caps-step" role="cell">
                 <button type="button" class="icon-btn" data-step="-1" aria-label="Ubrat ${lab}" ${v <= 0 ? 'disabled' : ''}>${icon('minus', 18)}</button>
                 <input class="num" type="number" min="0" max="999" inputmode="numeric" data-daily="${i}" value="${v}" aria-label="${lab} – počet směn denně">
                 <button type="button" class="icon-btn" data-step="1" aria-label="Přidat ${lab}" ${v >= 999 ? 'disabled' : ''}>${icon('plus', 18)}</button>
               </div>
-              <div class="caps-sum" role="cell" data-sum="${i}">= ${v * days} ${shiftsWord(v * days)} v měsíci</div>
+              <div class="caps-sum" role="cell" data-sum="${i}">= ${v * n} ${shiftsWord(v * n)} v měsíci</div>
               <div class="caps-del" role="cell"><button type="button" class="icon-btn sm danger" data-remove-row="${i}" aria-label="Odebrat ${lab}" title="Odebrat směnu">${icon('close', 18)}</button></div>
             </div>`;
           }).join('')}
@@ -66,7 +81,7 @@ export async function renderShifts(view, state) {
           <button class="btn btn-secondary" type="submit">${icon('plus', 18)}Přidat směnu</button>
         </form>
         <div class="section-foot caps-foot">
-          <span class="caps-total" id="caps-total">${totalText(perDay, days)}</span>
+          <span class="caps-total" id="caps-total">${totalText()}</span>
           <button class="btn btn-primary" id="save-caps" ${isDirty() ? '' : 'disabled'}>${icon('check', 18)}Vygenerovat směny pro ${esc(monthLower())}</button>
         </div>
       </section>`;
@@ -111,11 +126,19 @@ export async function renderShifts(view, state) {
       const m = /^(\d{1,2}):(\d{2})$/.exec(String(fd.startTime).trim());
       if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return toast('Čas nástupu ve formátu H:MM', 'error');
       const startTime = `${m[1].padStart(2, '0')}:${m[2]}`;
-      const row = { k, startTime, count: 1 };
+      const row = { k, startTime, count: 1, days: null };
       if (rows.some(r => keyOf(r) === keyOf(row))) return toast(`Směna ${labelOf(row)} už v seznamu je`, 'error');
       rows.push(row); sortRows(rows);
       redraw();
     });
+    view.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', async () => {
+      const i = Number(b.closest('[data-cap-row]').dataset.capRow);
+      if (b.dataset.scope === 'all') { if (rows[i].days) { rows[i].days = null; redraw(); } return; }
+      const picked = await pickDays(rows[i]);
+      if (!picked) return;
+      rows[i].days = picked.length === capsData.days ? null : picked;
+      redraw();
+    }));
     view.querySelectorAll('[data-remove-row]').forEach(b => b.addEventListener('click', () => {
       rows.splice(Number(b.dataset.removeRow), 1);
       redraw();
@@ -148,7 +171,7 @@ export async function renderShifts(view, state) {
         if (!ok) return;
       }
       try {
-        await api(`/admin/caps/${capsData.month}/generate`, { method: 'POST', body: { rows: rows.map(r => ({ k: r.k, startTime: r.startTime, count: r.count })) } });
+        await api(`/admin/caps/${capsData.month}/generate`, { method: 'POST', body: { rows: rows.map(r => ({ k: r.k, startTime: r.startTime, count: r.count, days: r.days })) } });
         toast(`Směny pro ${monthLower()} vygenerovány`, 'success');
         const y = window.scrollY;
         await reloadMonth();
@@ -157,19 +180,66 @@ export async function renderShifts(view, state) {
     });
   }
 
+  /** Modal s náhledem měsíce: klikáním se označí dny, pro které směna platí. Vrací seznam dnů, nebo null (zrušeno). */
+  function pickDays(row) {
+    const days = capsData.days, fw = capsData.firstWeekday;
+    const sel = new Set(row.days || []);
+    const wd = (d) => (fw + d - 1) % 7; // 0 = pondělí
+    const cells = [];
+    for (let i = 0; i < fw; i++) cells.push('<span class="dp-blank"></span>');
+    for (let d = 1; d <= days; d++) cells.push(`<button type="button" class="dp-day ${wd(d) >= 5 ? 'we' : ''}" data-d="${d}" aria-pressed="false">${d}</button>`);
+    return new Promise((resolve) => {
+      let result = null;
+      const s = sheet({
+        title: `Dny pro ${esc(labelOf(row))}`,
+        subtitle: esc(monthTitle(capsData.month)),
+        body: `
+          <p class="muted small dp-hint">Klepnutím označte dny, kdy se má směna jezdit.</p>
+          <div class="dp-quick">
+            <button type="button" class="btn btn-secondary btn-sm" data-q="work">Všední dny</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-q="weekend">Víkendy</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-q="all">Vše</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-q="none">Nic</button>
+          </div>
+          <div class="dp-grid" role="group" aria-label="Dny v měsíci">
+            ${WD_SHORT.map((w, i) => `<span class="dp-wd ${i >= 5 ? 'we' : ''}">${w}</span>`).join('')}
+            ${cells.join('')}
+          </div>`,
+        footer: `<span class="dp-count" aria-live="polite"></span>
+                 <button class="btn btn-secondary" data-close>Zrušit</button>
+                 <button class="btn btn-primary" data-ok>Použít</button>`,
+        onClose: () => resolve(result),
+      });
+      const root = s.wrap;
+      const paint = () => {
+        root.querySelectorAll('.dp-day').forEach(b => { const on = sel.has(Number(b.dataset.d)); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+        root.querySelector('.dp-count').textContent = `Vybráno ${sel.size} ${dayWord(sel.size)}`;
+        root.querySelector('[data-ok]').disabled = !sel.size;
+      };
+      root.querySelectorAll('.dp-day').forEach(b => b.addEventListener('click', () => {
+        const d = Number(b.dataset.d); sel.has(d) ? sel.delete(d) : sel.add(d); paint();
+      }));
+      root.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => {
+        const q = b.dataset.q; sel.clear();
+        for (let d = 1; d <= days; d++) if (q === 'all' || (q === 'work' && wd(d) < 5) || (q === 'weekend' && wd(d) >= 5)) sel.add(d);
+        paint();
+      }));
+      root.querySelector('[data-ok]').addEventListener('click', () => { result = [...sel].sort((a, b) => a - b); s.close(); });
+      paint();
+    });
+  }
+
   /** Přepočet součtů bez překreslení (ať input neztratí fokus). */
   function updateTotals() {
-    const days = capsData.days;
     view.querySelectorAll('[data-cap-row]').forEach(row => {
-      const v = rows[Number(row.dataset.capRow)].count;
+      const r = rows[Number(row.dataset.capRow)], v = r.count, days = nDays(r);
       row.classList.toggle('zero', !v);
       row.querySelector('[data-sum]').textContent = `= ${v * days} ${shiftsWord(v * days)} v měsíci`;
       row.querySelector('[data-step="-1"]').disabled = v <= 0;
       row.querySelector('[data-step="1"]').disabled = v >= 999;
     });
-    const perDay = rows.reduce((a, r) => a + r.count, 0);
     const tot = view.querySelector('#caps-total');
-    if (tot) tot.innerHTML = totalText(perDay, days);
+    if (tot) tot.innerHTML = totalText();
     const btn = view.querySelector('#save-caps');
     if (btn) btn.disabled = !isDirty();
   }

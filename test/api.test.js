@@ -218,6 +218,28 @@ test.describe('API', { skip }, () => {
     assert.equal(r.status, 400);
   });
 
+  test('směna jen pro vybrané dny (Výběr)', async () => {
+    const ym = '2031-09'; // 30 dní
+    let r = await call(`/admin/caps/${ym}/generate`, { method: 'POST', body: { rows: [
+      { k: 2, startTime: '5:30', count: 2, days: null },
+      { k: 4, startTime: '6:00', count: 3, days: [6, 7, 13, 99, 7] },
+      { k: 3, startTime: '8:00', count: 1, days: [] },
+    ] }, cookie: adminCookie });
+    assert.equal(r.status, 200);
+    r = await call(`/admin/caps/${ym}`, { cookie: adminCookie });
+    const byLabel = Object.fromEntries(r.json.rows.map(x => [x.label, x]));
+    assert.equal(byLabel['2K 5:30'].days, null);
+    assert.deepEqual(byLabel['4K 6:00'].days, [6, 7, 13]);
+    assert.equal(byLabel['4K 6:00'].count, 3);
+    assert.equal(byLabel['3K 8:00'], undefined); // výběr bez dnů = směna se nevygeneruje
+    assert.equal(r.json.uniform, true);
+    const t4 = r.json.types.find(t => t.label === '4K 6:00').id;
+    assert.equal(r.json.caps[6][t4], 3); assert.equal(r.json.caps[5]?.[t4], undefined);
+    // všechny dny vybrané = celý měsíc
+    r = await call(`/admin/caps/${ym}/generate`, { method: 'POST', body: { rows: [{ k: 4, startTime: '6:00', count: 1, days: Array.from({ length: 30 }, (_, i) => i + 1) }] }, cookie: adminCookie });
+    assert.equal(r.json.rows[0].days, null);
+  });
+
   test('set směn je pro každý měsíc vlastní (rows), prázdný měsíc se předvyplní', async () => {
     const a = '2031-06', b = '2031-07';
     let r = await call(`/admin/caps/${a}/generate`, { method: 'POST', body: { rows: [{ k: 2, startTime: '5:30', count: 2 }, { k: 4, startTime: '9:00', count: 1 }] }, cookie: adminCookie });

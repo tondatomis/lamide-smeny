@@ -293,7 +293,10 @@ function dailyFromCaps(caps, days) {
 function capsUniform(caps, days) {
   const ids = new Set();
   for (const row of Object.values(caps)) for (const t of Object.keys(row)) ids.add(t);
-  for (const t of ids) { const v = caps[1]?.[t] || 0; for (let d = 2; d <= days; d++) if ((caps[d]?.[t] || 0) !== v) return false; }
+  for (const t of ids) {
+    let v = 0;
+    for (let d = 1; d <= days; d++) { const x = caps[d]?.[t] || 0; if (!x) continue; if (!v) v = x; else if (x !== v) return false; }
+  }
   return true;
 }
 
@@ -309,7 +312,7 @@ admin.get('/caps/:ym', wrap(async (req, res) => {
     uniform: capsUniform(m.caps, m.days),
   };
   // řádky setu směn měsíce; měsíc bez garancí = set posledního vygenerovaného měsíce jako návrh
-  out.rows = await monthRows(out.daily);
+  out.rows = has ? await monthRows({}, m.caps, m.days) : await monthRows(out.daily);
   res.json(out);
 }));
 
@@ -332,11 +335,25 @@ admin.put('/caps/:ym', wrap(async (req, res) => {
 }));
 
 /** Řádky setu směn měsíce: [{ k, startTime, label, count }] seřazené podle K a času. */
-async function monthRows(daily) {
-  const ids = Object.keys(daily).map(Number);
-  if (!ids.length) return [];
-  const { rows } = await pool.query('SELECT * FROM shift_types WHERE id = ANY($1::int[]) ORDER BY k, start_time', [ids]);
-  return rows.map(r => { const t = typeOut(r); return { k: t.k, startTime: t.startTime, label: t.label, count: daily[r.id] }; });
+async function monthRows(daily, caps = null, days = 0) {
+  const ids = new Set(Object.keys(daily).map(Number));
+  if (caps) for (const row of Object.values(caps)) for (const t of Object.keys(row)) ids.add(Number(t));
+  if (!ids.size) return [];
+  const { rows } = await pool.query('SELECT * FROM shift_types WHERE id = ANY($1::int[]) ORDER BY k, start_time', [[...ids]]);
+  return rows.map(r => {
+    const t = typeOut(r);
+    let count = daily[r.id] || 0, sel = null;
+    if (caps) {
+      // dny, kdy má typ garanci; počet = nejčastější nenulová hodnota
+      const on = [], freq = new Map();
+      for (let d = 1; d <= days; d++) { const v = caps[d]?.[r.id] || 0; if (v > 0) { on.push(d); freq.set(v, (freq.get(v) || 0) + 1); } }
+      let best = 0, bestN = -1;
+      for (const [v, n] of freq) if (n > bestN || (n === bestN && v > best)) { best = v; bestN = n; }
+      count = best;
+      if (on.length < days) sel = on;
+    }
+    return { k: t.k, startTime: t.startTime, label: t.label, count, days: sel };
+  }).filter(r => r.count > 0);
 }
 
 /**
@@ -349,6 +366,8 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
   const ym = monthParam(req, res); if (!ym) return;
   const body = req.body || {};
   const clean = {};
+  const dayset = {}; // typeId -> [dny] (jen u „Výběr“)
+  const days = T.daysInMonth(ym);
   const okCount = (n) => Number.isInteger(n) && n >= 0 && n <= 999;
   if (Array.isArray(body.rows)) {
     const seen = new Set();
@@ -359,10 +378,17 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
       const key = `${v.k}|${v.startTime}`;
       if (seen.has(key)) return bad(res, `Směna ${v.k}K ${v.startTime} je v seznamu dvakrát`);
       seen.add(key);
+      let sel = null;
+      if (Array.isArray(r.days)) {
+        sel = [...new Set(r.days.map(Number))].filter(d => Number.isInteger(d) && d >= 1 && d <= days).sort((a, b) => a - b);
+        if (sel.length === days) sel = null;
+        else if (!sel.length) continue;
+      }
       if (!n) continue;
       const found = (await pool.query('SELECT id FROM shift_types WHERE k = $1 AND start_time = $2 ORDER BY id LIMIT 1', [v.k, v.startTime])).rows[0];
       const id = found ? found.id : (await pool.query('INSERT INTO shift_types (k, start_time) VALUES ($1, $2) RETURNING id', [v.k, v.startTime])).rows[0].id;
       clean[id] = n;
+      if (sel) dayset[id] = sel;
     }
   } else {
     const daily = body.daily;
@@ -377,14 +403,19 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
     for (const id of (Array.isArray(body.removed) ? body.removed : []).map(Number)) delete clean[id];
   }
   const keep = Object.keys(clean).map(Number);
-  const days = T.daysInMonth(ym);
   await tx(async (c) => {
     // typy mimo set měsíce: pryč i volby kurýrů a přidělení v tomto měsíci
     await c.query('DELETE FROM preferences WHERE month = $1 AND NOT (shift_type_id = ANY($2::int[]))', [ym, keep]);
     await c.query('DELETE FROM assignments WHERE month = $1 AND NOT (shift_type_id = ANY($2::int[]))', [ym, keep]);
     await c.query('DELETE FROM caps WHERE month = $1', [ym]);
+    // volby a přidělení na dny, kdy typ nově nemá garanci
+    for (const [tid, sel] of Object.entries(dayset)) {
+      await c.query('DELETE FROM preferences WHERE month = $1 AND shift_type_id = $2 AND NOT (day = ANY($3::int[]))', [ym, Number(tid), sel]);
+      await c.query('DELETE FROM assignments WHERE month = $1 AND shift_type_id = $2 AND NOT (day = ANY($3::int[]))', [ym, Number(tid), sel]);
+    }
     const vals = [], params = [ym];
     for (let d = 1; d <= days; d++) for (const [tid, n] of Object.entries(clean)) {
+      if (dayset[tid] && !dayset[tid].includes(d)) continue;
       params.push(d, Number(tid), n);
       vals.push(`($1, $${params.length - 2}, $${params.length - 1}, $${params.length})`);
     }
@@ -394,7 +425,7 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
   });
   await setSetting('caps_daily', clean);
   const m = await loadMonth(ym);
-  res.json({ ok: true, caps: m.caps, daily: clean, rows: await monthRows(clean), hasCaps: Object.keys(m.caps).length > 0, uniform: true });
+  res.json({ ok: true, caps: m.caps, daily: clean, rows: await monthRows({}, m.caps, m.days), hasCaps: Object.keys(m.caps).length > 0, uniform: true });
 }));
 
 /* ---------------- Admin: kurýři ---------------- */

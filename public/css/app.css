@@ -773,3 +773,33 @@ thead th:first-child { left: 0; z-index: 3; }
 .caps-del { display: flex; justify-content: flex-end; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .add-row-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+/* ---------- Generování směn: platnost směny (celý měsíc / vybrané dny) ---------- */
+.caps-type { flex-wrap: wrap; row-gap: 6px; }
+.caps-when { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.caps-when .link-btn { font-size: 13px; padding: 4px; }
+.dp-hint { margin: 0 0 12px; }
+.dp-quick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dp-wd { text-align: center; font-size: 12px; font-weight: 600; color: var(--text-3); padding-bottom: 2px; }
+.dp-wd.we { color: var(--text-2); }
+.dp-day { aspect-ratio: 1 / 1; min-height: 40px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color .15s, color .15s, transform .1s, border-color .15s; }
+.dp-day.we { color: var(--text-2); }
+.dp-day:hover { border-color: var(--border-strong); }
+.dp-day:active { transform: scale(.94); }
+.dp-day.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dp-count { margin-right: auto; align-self: center; color: var(--text-2); font-size: 14px; }
+@media (max-width: 640px) {
+  .dp-grid { gap: 5px; }
+  .dp-day { border-radius: 10px; font-size: 14px; min-height: 0; }
+  .sheet-foot:has(.dp-count) { flex-wrap: wrap; }
+  .dp-count { flex-basis: 100%; text-align: center; margin: 0 0 2px; }
+}
+.caps-type { flex-wrap: nowrap; }
+.caps-when .segmented button { white-space: nowrap; }
+.caps-when .link-btn { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+@media (max-width: 640px) {
+  .caps-row { grid-template-columns: auto minmax(0, 1fr) 32px; grid-template-areas: "type type del" "step sum sum"; row-gap: 10px; }
+  .caps-type { flex-wrap: wrap; }
+  .caps-sum { text-align: right; align-self: center; }
+}

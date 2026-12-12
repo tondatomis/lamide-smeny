@@ -580,6 +580,7 @@ admin.post('/password', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+admin.use('/vehicles', require('./vehicles'));
 router.use('/admin', admin);
 
 router.use((req, res) => bad(res, 'Nenalezeno', 404));

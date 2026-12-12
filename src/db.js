@@ -90,6 +90,37 @@ async function migrate() {
   await pool.query(`ALTER TABLE couriers ADD COLUMN IF NOT EXISTS phone TEXT,
                     ADD COLUMN IF NOT EXISTS email TEXT,
                     ADD COLUMN IF NOT EXISTS preferred_vehicle TEXT`);
+  // vozový park
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS vehicles (
+      id SERIAL PRIMARY KEY,
+      plate TEXT NOT NULL,
+      plate_key TEXT UNIQUE NOT NULL,
+      model TEXT,
+      km INT,
+      condition TEXT NOT NULL DEFAULT 'ok' CHECK (condition IN ('ok', 'service')),
+      usage TEXT NOT NULL DEFAULT 'idle' CHECK (usage IN ('assigned', 'idle')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS vehicle_photos (
+      id SERIAL PRIMARY KEY,
+      vehicle_id INT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+      mime TEXT NOT NULL,
+      data BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS vehicle_photos_vehicle ON vehicle_photos (vehicle_id);
+    CREATE TABLE IF NOT EXISTS vehicle_services (
+      id SERIAL PRIMARY KEY,
+      vehicle_id INT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+      date DATE NOT NULL,
+      km INT,
+      description TEXT NOT NULL,
+      cost INT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS vehicle_services_vehicle ON vehicle_services (vehicle_id);
+  `);
 }
 
 async function seedAdmin() {

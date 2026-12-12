@@ -17,7 +17,7 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
   });
   next();
 });
@@ -31,7 +31,7 @@ app.get('/healthz', async (_req, res) => {
   }
 });
 
-app.use('/api', express.json({ limit: '1mb' }), loadUser, (req, res, next) => {
+app.use('/api', express.json({ limit: '8mb' }), loadUser, (req, res, next) => {
   // jednoduchá ochrana proti CSRF: zápisové požadavky musí být JSON.
   // DELETE bez těla je v pořádku – cross-site formulář DELETE poslat neumí a fetch vyžaduje preflight.
   const noBody = !req.headers['transfer-encoding'] && (req.headers['content-length'] === undefined || req.headers['content-length'] === '0');

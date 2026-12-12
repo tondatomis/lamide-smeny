@@ -6,6 +6,7 @@ import { renderCouriers } from './views/couriers.js';
 import { renderSettings } from './views/settings.js';
 import { renderLogin } from './views/login.js';
 import { renderMenu } from './views/menu.js';
+import { renderVehicles } from './views/vehicles.js';
 
 export const state = {
   user: null,
@@ -19,6 +20,7 @@ const ADMIN_NAV = [
   { path: '/kalendar', label: 'Kalendář', icon: 'calendar' },
   { path: '/smeny', label: 'Generování směn', short: 'Směny', icon: 'grid' },
   { path: '/kuryri', label: 'Kurýři', icon: 'users' },
+  { path: '/vozidla', label: 'Vozidla', icon: 'car' },
   { path: '/nastaveni', label: 'Nastavení', icon: 'settings' },
 ];
 
@@ -108,6 +110,7 @@ export async function render() {
     if (r === '/') renderMenu(view, state);
     else if (r === '/smeny' && state.user.role === 'admin') await renderShifts(view, state);
     else if (r === '/kuryri' && state.user.role === 'admin') await renderCouriers(view, state);
+    else if (r === '/vozidla' && state.user.role === 'admin') await renderVehicles(view, state);
     else if (r === '/nastaveni' && state.user.role === 'admin') await renderSettings(view, state);
     else await renderCalendar(view, state);
   } catch (e) {

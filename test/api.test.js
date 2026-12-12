@@ -33,7 +33,7 @@ test.describe('API', { skip }, () => {
     ({ pool } = require('../src/db'));
     const { migrate } = require('../src/db');
     await migrate();
-    await pool.query('TRUNCATE assignments, reorg_runs, preferences, desired, caps, couriers, shift_types, admins, settings RESTART IDENTITY CASCADE');
+    await pool.query('TRUNCATE vehicle_photos, vehicle_services, vehicles, assignments, reorg_runs, preferences, desired, caps, couriers, shift_types, admins, settings RESTART IDENTITY CASCADE');
     ({ server } = { server: await require('../src/server').start(0) });
     base = `http://127.0.0.1:${server.address().port}`;
     const r = await call('/login', { method: 'POST', body: { type: 'admin', username: 'admin', password: ADMIN_PW }, ip: '10.9.9.9' });
@@ -200,6 +200,41 @@ test.describe('API', { skip }, () => {
     assert.equal(r.status, 200); assert.equal(r.json.courier.phone, '+421905111222'); assert.equal(r.json.courier.email, null);
     r = await call(`/admin/couriers/${id}`, { method: 'PATCH', body: { name: 'Kontakt Přejmenovaný' }, cookie: adminCookie });
     assert.equal(r.json.courier.phone, '+421905111222', 'telefon zůstane, když se nemění');
+  });
+
+  test('vozidla: SPZ unikátní, statusy, km, fotky a servisní historie', async () => {
+    const A = (path, opts = {}) => call('/admin/vehicles' + path, { cookie: adminCookie, ...opts });
+    let r = await A('');
+    assert.equal(r.status, 200); assert.deepEqual(r.json.vehicles, []);
+    r = await A('', { method: 'POST', body: { plate: '' } }); assert.equal(r.status, 400);
+    r = await A('', { method: 'POST', body: { plate: '1a2 3456', model: 'Škoda Fabia', km: '120 500' } });
+    assert.equal(r.status, 201);
+    const v = r.json.vehicle;
+    assert.equal(v.plate, '1A2 3456'); assert.equal(v.km, 120500); assert.equal(v.condition, 'ok'); assert.equal(v.usage, 'idle');
+    r = await A('', { method: 'POST', body: { plate: '1A23456' } }); assert.equal(r.status, 409);
+    r = await A(`/${v.id}`, { method: 'PATCH', body: { condition: 'service', usage: 'assigned', km: 121000 } });
+    assert.equal(r.status, 200); assert.equal(r.json.vehicle.condition, 'service'); assert.equal(r.json.vehicle.usage, 'assigned');
+    r = await A(`/${v.id}`, { method: 'PATCH', body: { condition: 'broken' } }); assert.equal(r.status, 400);
+    // fotka (1×1 PNG)
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    r = await A(`/${v.id}/photos`, { method: 'POST', body: { image: 'data:text/plain;base64,aGVq' } }); assert.equal(r.status, 400);
+    r = await A(`/${v.id}/photos`, { method: 'POST', body: { image: 'data:image/png;base64,' + png } });
+    assert.equal(r.status, 201);
+    const pid = r.json.photo.id;
+    const img = await fetch(`${base}/api/admin/vehicles/${v.id}/photos/${pid}`, { headers: { Cookie: adminCookie } });
+    assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/png');
+    // servis
+    r = await A(`/${v.id}/services`, { method: 'POST', body: { date: '2026-11-20', km: 119000, description: 'Výměna oleje', cost: '2 450' } });
+    assert.equal(r.status, 201); assert.equal(r.json.service.cost, 2450);
+    r = await A(`/${v.id}/services`, { method: 'POST', body: { date: 'x', description: 'a' } }); assert.equal(r.status, 400);
+    r = await A(`/${v.id}`);
+    assert.equal(r.json.vehicle.photos.length, 1); assert.equal(r.json.vehicle.services[0].date, '2026-11-20');
+    r = await A('');
+    assert.equal(r.json.vehicles[0].photoCount, 1); assert.equal(r.json.vehicles[0].coverPhotoId, pid); assert.equal(r.json.vehicles[0].lastService, '2026-11-20');
+    // kurýr nemá přístup
+    r = await call('/admin/vehicles'); assert.equal(r.status, 401);
+    r = await A(`/${v.id}/photos/${pid}`, { method: 'DELETE' }); assert.equal(r.status, 200);
+    r = await A(`/${v.id}`, { method: 'DELETE' }); assert.equal(r.status, 200);
   });
 
   test('typ směny: K jen 1–5', async () => {

@@ -19,7 +19,6 @@ export async function renderShifts(view, state) {
           ${list.length ? list.map(t => `
             <div class="type-pill ${kClass(t.k)}">
               <span class="chip ${kClass(t.k)}">${esc(t.label)}</span>
-              <button class="icon-btn sm" data-del-type="${t.id}" aria-label="Odebrat typ ${esc(t.label)}" title="Odebrat">${icon('trash', 16)}</button>
             </div>`).join('') : '<p class="muted">Zatím žádné typy směn. Přidejte první.</p>'}
         </div>
         <form class="inline-form" id="type-form">
@@ -69,7 +68,7 @@ export async function renderShifts(view, state) {
         </div>
         ${note ? `<p class="notice">${note}</p>` : ''}
         <div class="caps-list" role="table" aria-label="Garance – počet směn denně">
-          <div class="caps-head" role="row"><span role="columnheader">Typ směny</span><span role="columnheader">Počet směn denně</span><span role="columnheader" class="caps-sum-h">V měsíci</span></div>
+          <div class="caps-head" role="row"><span role="columnheader">Typ směny</span><span role="columnheader">Počet směn denně</span><span role="columnheader" class="caps-sum-h">V měsíci</span><span role="columnheader" class="sr-only">Smazat</span></div>
           ${list.map(t => {
             const v = draft[t.id] || 0;
             return `<div class="caps-row ${v ? '' : 'zero'}" role="row" data-cap-row="${t.id}">
@@ -80,6 +79,7 @@ export async function renderShifts(view, state) {
                 <button type="button" class="icon-btn" data-step="1" aria-label="Přidat ${esc(t.label)}" ${v >= 999 ? 'disabled' : ''}>${icon('plus', 18)}</button>
               </div>
               <div class="caps-sum" role="cell" data-sum="${t.id}">= ${v * days} ${shiftsWord(v * days)} v měsíci</div>
+              <div class="caps-del" role="cell">${t.active ? `<button type="button" class="icon-btn sm danger" data-del-type="${t.id}" aria-label="Smazat typ ${esc(t.label)}" title="Smazat typ směny">${icon('close', 18)}</button>` : ''}</div>
             </div>`;
           }).join('')}
         </div>
@@ -134,12 +134,12 @@ export async function renderShifts(view, state) {
     });
     view.querySelectorAll('[data-del-type]').forEach(b => b.addEventListener('click', async () => {
       const t = typesAll.find(x => x.id === Number(b.dataset.delType));
-      const ok = await confirmDialog({ title: `Odebrat typ ${t.label}?`, text: 'Pokud je typ už použitý v garancích nebo preferencích, bude archivován (historie zůstane).', ok: 'Odebrat', danger: true });
+      const ok = await confirmDialog({ title: `Smazat typ ${t.label}?`, text: 'Typ směny zmizí z garancí, z nabídky pro kurýry i z jejich voleb pro tento a další měsíce. Minulé měsíce zůstanou beze změny.', ok: 'Smazat', danger: true });
       if (!ok) return;
       try {
         const r = await api(`/admin/shift-types/${t.id}`, { method: 'DELETE' });
         typesAll = (await api('/admin/shift-types')).types;
-        toast(r.archived ? 'Typ archivován' : 'Typ odebrán', 'success');
+        toast('Typ směny smazán', 'success');
         await reloadMonth();
       } catch (ex) { toast(ex.message, 'error'); }
     }));

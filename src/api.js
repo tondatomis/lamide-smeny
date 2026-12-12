@@ -258,6 +258,13 @@ admin.patch('/shift-types/:id', wrap(async (req, res) => {
 
 admin.delete('/shift-types/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
+  // smazaný typ zmizí z garancí, preferencí i přidělení pro aktuální a budoucí měsíce; minulé měsíce zůstanou jako historie
+  const fromMonth = T.currentMonth();
+  await tx(async (c) => {
+    await c.query('DELETE FROM caps WHERE shift_type_id = $1 AND month >= $2', [id, fromMonth]);
+    await c.query('DELETE FROM preferences WHERE shift_type_id = $1 AND month >= $2', [id, fromMonth]);
+    await c.query('DELETE FROM assignments WHERE shift_type_id = $1 AND month >= $2', [id, fromMonth]);
+  });
   const used = await pool.query(`SELECT (SELECT count(*) FROM caps WHERE shift_type_id = $1) + (SELECT count(*) FROM preferences WHERE shift_type_id = $1)
                                   + (SELECT count(*) FROM assignments WHERE shift_type_id = $1) AS n`, [id]);
   if (Number(used.rows[0].n) > 0) {

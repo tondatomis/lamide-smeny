@@ -726,7 +726,7 @@ thead th:first-child { left: 0; z-index: 3; }
 
 /* ---------- Generování směn: garance (stejné každý den) ---------- */
 .caps-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
-.caps-head, .caps-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 190px; gap: 16px; align-items: center; padding: 10px 16px; }
+.caps-head, .caps-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 190px 36px; gap: 16px; align-items: center; padding: 10px 16px; }
 .caps-head { font-size: 12.5px; font-weight: 600; color: var(--text-2); background: var(--surface-2); padding-top: 9px; padding-bottom: 9px; }
 .caps-head > span:nth-child(2) { text-align: center; }
 .caps-head .caps-sum-h, .caps-sum { text-align: right; }
@@ -741,10 +741,11 @@ thead th:first-child { left: 0; z-index: 3; }
 .caps-total b { color: var(--text); font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) {
   .caps-head { display: none; }
-  .caps-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "type step" "type sum"; row-gap: 4px; column-gap: 10px; padding: 12px 12px 10px; }
+  .caps-row { grid-template-columns: minmax(0, 1fr) auto 32px; grid-template-areas: "type step del" "type sum del"; row-gap: 4px; column-gap: 10px; padding: 12px 12px 10px; }
   .caps-type { grid-area: type; }
   .caps-step { grid-area: step; }
   .caps-sum { grid-area: sum; font-size: 13px; text-align: center; }
+  .caps-del { grid-area: del; }
   .caps-step input.num { width: 52px; }
   .caps-foot { flex-direction: column; align-items: stretch; }
   .caps-foot .btn { width: 100%; justify-content: center; }
@@ -768,3 +769,6 @@ thead th:first-child { left: 0; z-index: 3; }
   .who { max-width: 110px; }
   .who svg { display: none; }
 }
+
+.caps-del { display: flex; justify-content: flex-end; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

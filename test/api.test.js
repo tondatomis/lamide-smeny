@@ -182,6 +182,26 @@ test.describe('API', { skip }, () => {
     assert.equal(r.status, 200);
   });
 
+  test('kurýr: telefon a e-mail (volitelné, validované), preferované vozidlo zatím prázdné', async () => {
+    const add = (body) => call('/admin/couriers', { method: 'POST', body, cookie: adminCookie });
+    let r = await add({ name: 'Kontakt Kurýr', code: '70001', phone: '777 123 456', email: ' Jan@Email.CZ ' });
+    assert.equal(r.status, 201);
+    assert.equal(r.json.courier.phone, '+420777123456');
+    assert.equal(r.json.courier.email, 'jan@email.cz');
+    assert.equal(r.json.courier.preferred_vehicle, null);
+    const id = r.json.courier.id;
+    r = await add({ name: 'Bez Kontaktu', code: '70002' });
+    assert.equal(r.status, 201); assert.equal(r.json.courier.phone, null);
+    r = await add({ name: 'Špatný Telefon', code: '70003', phone: '12ab' });
+    assert.equal(r.status, 400); assert.match(r.json.error, /Telefon/);
+    r = await add({ name: 'Špatný Mail', code: '70004', email: 'jan@' });
+    assert.equal(r.status, 400); assert.match(r.json.error, /e-mail/);
+    r = await call(`/admin/couriers/${id}`, { method: 'PATCH', body: { phone: '+421 905 111 222', email: '' }, cookie: adminCookie });
+    assert.equal(r.status, 200); assert.equal(r.json.courier.phone, '+421905111222'); assert.equal(r.json.courier.email, null);
+    r = await call(`/admin/couriers/${id}`, { method: 'PATCH', body: { name: 'Kontakt Přejmenovaný' }, cookie: adminCookie });
+    assert.equal(r.json.courier.phone, '+421905111222', 'telefon zůstane, když se nemění');
+  });
+
   test('typ směny: K jen 1–5', async () => {
     for (const k of [0, 6, 8]) {
       const r = await call('/admin/shift-types', { method: 'POST', body: { k, startTime: '6:00' }, cookie: adminCookie });

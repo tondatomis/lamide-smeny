@@ -874,3 +874,22 @@ thead th:first-child { left: 0; z-index: 3; }
   .soon-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .soon-short { display: inline; }
 }
+
+/* ---------- Kurýři: kontakty a preferované vozidlo ---------- */
+.add-courier-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name code phone" "email car btn"; gap: 12px; align-items: end; }
+.add-courier-grid .f-name { grid-area: name; } .add-courier-grid .f-code { grid-area: code; }
+.add-courier-grid .f-phone { grid-area: phone; } .add-courier-grid .f-email { grid-area: email; }
+.add-courier-grid .f-car { grid-area: car; } .add-courier-grid .f-btn { grid-area: btn; }
+.add-courier-grid .f-code input { letter-spacing: .12em; }
+.field input:disabled { opacity: .7; cursor: not-allowed; }
+.list-contacts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 3px; font-size: 13px; }
+.contact { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); min-width: 0; }
+.contact span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.contact:hover { color: var(--accent); }
+.contact.none { color: var(--text-3); }
+.contact svg { flex: none; opacity: .8; }
+@media (max-width: 640px) {
+  .add-courier-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name name" "code phone" "email email" "car car" "btn btn"; }
+  .add-courier-grid .f-btn { width: 100%; }
+  .list-contacts { flex-direction: column; gap: 3px; }
+}

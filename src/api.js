@@ -429,8 +429,26 @@ admin.post('/caps/:ym/generate', wrap(async (req, res) => {
 }));
 
 /* ---------------- Admin: kurýři ---------------- */
+const COURIER_COLS = 'id, name, code, active, created_at, phone, email, preferred_vehicle';
+/** Telefon: číslice, mezery, +; 9 číslic = české číslo → +420. Vrací { value } nebo { error }. Prázdné = null. */
+function cleanPhone(v) {
+  const raw = String(v ?? '').trim();
+  if (!raw) return { value: null };
+  if (!/^\+?[\d\s\-()/]+$/.test(raw)) return { error: 'Telefon může obsahovat jen číslice, mezery a +' };
+  let d = raw.replace(/[^\d+]/g, '');
+  if (d.startsWith('00')) d = '+' + d.slice(2);
+  if (/^\d{9}$/.test(d)) d = '+420' + d;
+  if (!/^\+\d{9,15}$/.test(d)) return { error: 'Zadejte platné telefonní číslo (např. 777 123 456)' };
+  return { value: d };
+}
+function cleanEmail(v) {
+  const e = String(v ?? '').trim().toLowerCase();
+  if (!e) return { value: null };
+  if (e.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return { error: 'Zadejte platný e-mail (např. jan@email.cz)' };
+  return { value: e };
+}
 admin.get('/couriers', wrap(async (_req, res) => {
-  const { rows } = await pool.query('SELECT id, name, code, active, created_at FROM couriers ORDER BY active DESC, name, id');
+  const { rows } = await pool.query(`SELECT ${COURIER_COLS} FROM couriers ORDER BY active DESC, name, id`);
   res.json({ couriers: rows });
 }));
 
@@ -438,7 +456,6 @@ const CODE_MSG = 'ID musí mít přesně 5 číslic (např. 04217)';
 const DUP_MSG = (code) => `ID ${code} už má jiný kurýr – zvolte jiné`;
 const cleanName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ');
 const cleanCode = (v) => String(v ?? '').replace(/\s+/g, '');
-const COURIER_COLS = 'id, name, code, active, created_at';
 
 admin.post('/couriers', wrap(async (req, res) => {
   const name = cleanName(req.body?.name);
@@ -446,7 +463,9 @@ admin.post('/couriers', wrap(async (req, res) => {
   const code = cleanCode(req.body?.code);
   if (!code) return bad(res, 'Zadejte 5místné ID kurýra');
   if (!/^\d{5}$/.test(code)) return bad(res, CODE_MSG);
-  const r = await pool.query(`INSERT INTO couriers (name, code) VALUES ($1, $2) ON CONFLICT (code) DO NOTHING RETURNING ${COURIER_COLS}`, [name, code]);
+  const phone = cleanPhone(req.body?.phone); if (phone.error) return bad(res, phone.error);
+  const email = cleanEmail(req.body?.email); if (email.error) return bad(res, email.error);
+  const r = await pool.query(`INSERT INTO couriers (name, code, phone, email) VALUES ($1, $2, $3, $4) ON CONFLICT (code) DO NOTHING RETURNING ${COURIER_COLS}`, [name, code, phone.value, email.value]);
   if (!r.rows[0]) return bad(res, DUP_MSG(code), 409);
   res.status(201).json({ courier: r.rows[0] });
 }));
@@ -461,12 +480,16 @@ admin.patch('/couriers/:id', wrap(async (req, res) => {
   const code = b.code !== undefined ? cleanCode(b.code) : cur.code;
   if (!/^\d{5}$/.test(code)) return bad(res, code ? CODE_MSG : 'Zadejte 5místné ID kurýra');
   const active = typeof b.active === 'boolean' ? b.active : cur.active;
+  const phone = b.phone !== undefined ? cleanPhone(b.phone) : { value: cur.phone };
+  if (phone.error) return bad(res, phone.error);
+  const email = b.email !== undefined ? cleanEmail(b.email) : { value: cur.email };
+  if (email.error) return bad(res, email.error);
   if (code !== cur.code) {
     const dup = await pool.query('SELECT 1 FROM couriers WHERE code = $1 AND id <> $2', [code, id]);
     if (dup.rows.length) return bad(res, DUP_MSG(code), 409);
   }
   try {
-    const row = (await pool.query(`UPDATE couriers SET name = $2, code = $3, active = $4 WHERE id = $1 RETURNING ${COURIER_COLS}`, [id, name, code, active])).rows[0];
+    const row = (await pool.query(`UPDATE couriers SET name = $2, code = $3, active = $4, phone = $5, email = $6 WHERE id = $1 RETURNING ${COURIER_COLS}`, [id, name, code, active, phone.value, email.value])).rows[0];
     res.json({ courier: row });
   } catch (e) {
     if (e.code === '23505') return bad(res, DUP_MSG(code), 409);

@@ -86,6 +86,10 @@ CREATE TABLE IF NOT EXISTS settings (
 
 async function migrate() {
   await pool.query(SCHEMA);
+  // kontakty kurýra + preferované vozidlo (SPZ – doplní se později)
+  await pool.query(`ALTER TABLE couriers ADD COLUMN IF NOT EXISTS phone TEXT,
+                    ADD COLUMN IF NOT EXISTS email TEXT,
+                    ADD COLUMN IF NOT EXISTS preferred_vehicle TEXT`);
 }
 
 async function seedAdmin() {

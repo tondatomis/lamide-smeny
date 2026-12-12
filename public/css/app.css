@@ -893,3 +893,39 @@ a.contact:hover { color: var(--accent); }
   .add-courier-grid .f-btn { width: 100%; }
   .list-contacts { flex-direction: column; gap: 3px; }
 }
+
+/* ---------- Profil kurýra (celá obrazovka) ---------- */
+.list-row.clickable { cursor: pointer; transition: background-color .15s; }
+.list-row.clickable:hover { background: var(--surface-2); }
+.list-row.clickable:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.tag-green { background: var(--green-soft); color: var(--green); }
+.profile-wrap {
+  position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow-y: auto; overscroll-behavior: contain;
+  opacity: 0; transform: translateX(24px); transition: opacity .22s ease, transform .24s cubic-bezier(.2,.8,.2,1);
+}
+.profile-wrap.open { opacity: 1; transform: none; }
+.pf-head {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  height: var(--header-h); padding: 0 max(16px, calc((100vw - 720px) / 2)); background: var(--blur-bg);
+  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--border);
+}
+.pf-back { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; color: var(--accent); font-size: 16px; font-weight: 560; cursor: pointer; padding: 6px 6px 6px 0; margin-left: -4px; }
+.pf-body { max-width: 720px; margin: 0 auto; padding: 28px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+.pf-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 0 12px; }
+.pf-photo { width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 38px; font-weight: 700; letter-spacing: -0.02em; }
+.pf-hero h2 { margin: 4px 0 0; font-size: 28px; letter-spacing: -0.02em; }
+.pf-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.pf-badges .tag { height: 24px; font-size: 12.5px; padding: 0 9px; }
+.pf-badges .code-btn { height: 24px; padding: 0 9px; font-size: 13px; }
+.pf-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 18px; box-shadow: var(--shadow-sm); }
+.pf-card h3 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.pf-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
+.pf-row + .pf-row { border-top: 1px solid var(--border); }
+.pf-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); flex: none; }
+.pf-main { display: flex; flex-direction: column; min-width: 0; }
+.pf-label { font-size: 12.5px; color: var(--text-3); }
+.pf-value { font-size: 16px; color: var(--text); font-weight: 520; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.pf-value { color: var(--accent); }
+.pf-value.none { color: var(--text-3); font-weight: 450; }
+.add-courier-grid { grid-template-areas: "name code phone" "email email btn"; }
+@media (max-width: 640px) { .add-courier-grid { grid-template-areas: "name name" "code phone" "email email" "btn btn"; } }

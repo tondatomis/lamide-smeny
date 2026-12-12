@@ -62,7 +62,7 @@ export async function renderCouriers(view) {
     if (!couriers.length) return `<div class="empty-sm">${icon('users', 32)}<p>Zatím žádní kurýři. Přidejte prvního výše.</p></div>`;
     if (!rows.length) return `<p class="muted center pad">Nic nenalezeno.</p>`;
     return `<ul class="list">${rows.map(c => `
-      <li class="list-row ${c.active ? '' : 'inactive'}">
+      <li class="list-row clickable ${c.active ? '' : 'inactive'}" data-open="${c.id}" tabindex="0" aria-label="Otevřít profil – ${esc(c.name)}">
         <span class="avatar" aria-hidden="true">${esc(initials(c.name))}</span>
         <div class="list-main">
           <span class="list-title">${esc(c.name)}${c.active ? '' : ' <span class="tag">neaktivní</span>'}</span>
@@ -70,7 +70,6 @@ export async function renderCouriers(view) {
           <span class="list-contacts">
             ${c.phone ? `<a class="contact" href="tel:${esc(c.phone)}">${icon('phone', 14)}<span>${esc(fmtPhone(c.phone))}</span></a>` : `<span class="contact none">${icon('phone', 14)}<span>bez telefonu</span></span>`}
             ${c.email ? `<a class="contact" href="mailto:${esc(c.email)}">${icon('mail', 14)}<span>${esc(c.email)}</span></a>` : `<span class="contact none">${icon('mail', 14)}<span>bez e-mailu</span></span>`}
-            <span class="contact ${c.preferred_vehicle ? '' : 'none'}" title="Preferované vozidlo">${icon('car', 14)}<span>${c.preferred_vehicle ? esc(c.preferred_vehicle) : 'vozidlo –'}</span></span>
           </span>
         </div>
         <div class="list-actions">
@@ -93,7 +92,6 @@ export async function renderCouriers(view) {
             <label class="field f-code"><span>ID (5 číslic)</span><input name="code" class="mono" required inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="12345" autocomplete="off"></label>
             <label class="field f-phone"><span>Telefon</span><input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="777 123 456" autocomplete="off"></label>
             <label class="field f-email"><span>E-mail</span><input name="email" type="email" inputmode="email" maxlength="120" placeholder="jan@email.cz" autocomplete="off"></label>
-            <label class="field f-car"><span>Preferované vozidlo</span><input name="preferred_vehicle" disabled placeholder="SPZ – doplníme později"></label>
             <button class="btn btn-primary f-btn" type="submit">${icon('plus', 18)}Přidat kurýra</button>
           </form>
           <p class="form-error" id="add-err" role="alert"></p>
@@ -115,6 +113,78 @@ export async function renderCouriers(view) {
       e.stopPropagation();
       openMenu(b, couriers.find(x => x.id === Number(b.dataset.menu)));
     }));
+    root.querySelectorAll('[data-open]').forEach(li => {
+      const open = () => openProfile(couriers.find(x => x.id === Number(li.dataset.open)));
+      li.addEventListener('click', (e) => { if (!e.target.closest('a, button, .menu')) open(); });
+      li.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === li) { e.preventDefault(); open(); } });
+    });
+  }
+
+  /* ---------- Profil kurýra (celá obrazovka) ---------- */
+  let profile = null; // { el, c, close }
+  function profileHtml(c) {
+    const row = (ic, label, value, href) => `
+      <div class="pf-row">
+        <span class="pf-ic">${icon(ic, 18)}</span>
+        <div class="pf-main"><span class="pf-label">${label}</span>
+          ${value ? (href ? `<a class="pf-value" href="${href}">${esc(value)}</a>` : `<span class="pf-value">${esc(value)}</span>`) : '<span class="pf-value none">Nezadáno</span>'}</div>
+      </div>`;
+    return `
+      <header class="pf-head">
+        <button class="pf-back" data-pf-close aria-label="Zpět na seznam kurýrů">${icon('chevronLeft', 20)}<span>Kurýři</span></button>
+        <button class="btn btn-secondary btn-sm" data-pf-edit>${icon('edit', 16)}Upravit</button>
+      </header>
+      <div class="pf-body">
+        <div class="pf-hero">
+          <div class="pf-photo" aria-hidden="true">${esc(initials(c.name))}</div>
+          <h2 id="pf-title">${esc(c.name)}</h2>
+          <div class="pf-badges">
+            <span class="tag ${c.active ? 'tag-green' : ''}">${c.active ? 'Aktivní' : 'Neaktivní'}</span>
+            <button class="code-btn mono" data-copy="${c.code}" title="Kopírovat ID">ID ${c.code}${icon('copy', 13)}</button>
+          </div>
+        </div>
+        <section class="pf-card">
+          <h3>Kontakt</h3>
+          ${row('phone', 'Telefon', fmtPhone(c.phone), c.phone ? `tel:${c.phone}` : '')}
+          ${row('mail', 'E-mail', c.email, c.email ? `mailto:${c.email}` : '')}
+        </section>
+        <section class="pf-card">
+          <h3>Vozidlo</h3>
+          ${row('car', 'Preferované vozidlo', c.preferred_vehicle, '')}
+        </section>
+      </div>`;
+  }
+  function openProfile(c) {
+    if (!c) return;
+    closeMenu?.();
+    const prevFocus = document.activeElement;
+    const el = document.createElement('div');
+    el.className = 'profile-wrap';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'pf-title');
+    document.body.appendChild(el);
+    document.body.classList.add('no-scroll');
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.sheet-wrap')) close(); };
+    const close = () => {
+      if (!el.isConnected) return;
+      document.removeEventListener('keydown', onKey);
+      el.classList.remove('open');
+      setTimeout(() => { el.remove(); if (!document.querySelector('.sheet-wrap')) document.body.classList.remove('no-scroll'); prevFocus?.focus?.(); }, 240);
+      profile = null;
+    };
+    profile = { el, c, close, paint: () => {
+      el.innerHTML = profileHtml(profile.c);
+      el.querySelector('[data-pf-close]').addEventListener('click', close);
+      el.querySelector('[data-pf-edit]').addEventListener('click', () => openEdit(profile.c));
+      el.querySelector('[data-copy]').addEventListener('click', async (e) => {
+        try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy); toast('ID zkopírováno', 'success', 1400); } catch { toast(e.currentTarget.dataset.copy); }
+      });
+    } };
+    profile.paint();
+    document.addEventListener('keydown', onKey);
+    requestAnimationFrame(() => el.classList.add('open'));
+    setTimeout(() => el.querySelector('[data-pf-close]').focus(), 60);
   }
 
   let closeMenu = null;
@@ -188,6 +258,7 @@ export async function renderCouriers(view) {
         s.close();
         toast('Kurýr upraven', 'success');
         draw();
+        if (profile && profile.c.id === c.id) profile.paint();
       } catch (ex) { showErr(form, err, { field: errField(ex.message), msg: ex.message }); }
     });
   }

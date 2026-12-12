@@ -6,9 +6,9 @@ import { esc, toast } from '../ui.js';
  * (mřížka počítá s dalšími dlaždicemi).
  */
 export const MENU_ITEMS = [
-  { id: 'prevzeti', title: 'Přebírám vozidlo', text: 'Převzetí auta na začátku směny', icon: 'key', tone: 'blue', soon: true },
-  { id: 'vraceni', title: 'Vracím vozidlo', text: 'Vrácení auta po skončení směny', icon: 'car', tone: 'green', soon: true },
-  { id: 'smeny', title: 'Plánování směn', text: 'Kalendář, volba směn a jejich rozpis', icon: 'calendar', tone: 'purple', href: '#/kalendar' },
+  { id: 'prevzeti', title: 'Přebírám vozidlo', icon: 'car', tone: 'blue', soon: true },
+  { id: 'vraceni', title: 'Vracím vozidlo', icon: 'car', tone: 'green', soon: true },
+  { id: 'smeny', title: 'Plánování směn', icon: 'calendar', tone: 'purple', href: '#/kalendar' },
 ];
 
 function greeting(name, isAdmin) {
@@ -31,7 +31,7 @@ export function renderMenu(view, state) {
         ${MENU_ITEMS.map(it => {
           const inner = `
             <span class="menu-ic tone-${it.tone}">${icon(it.icon, 26)}</span>
-            <span class="menu-txt"><span class="menu-title">${esc(it.title)}</span><span class="menu-sub">${esc(it.text)}</span></span>
+            <span class="menu-txt"><span class="menu-title">${esc(it.title)}</span></span>
             ${it.soon ? '<span class="tag menu-soon">Připravujeme</span>' : `<span class="menu-go">${icon('chevronRight', 20)}</span>`}`;
           return it.href
             ? `<a class="menu-tile card" href="${it.href}" data-menu="${it.id}">${inner}</a>`

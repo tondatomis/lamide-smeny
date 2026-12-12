@@ -855,3 +855,22 @@ thead th:first-child { left: 0; z-index: 3; }
 @media (max-width: 820px) {
   .menu-tile { height: 78px; min-height: 0; padding: 0 16px; }
 }
+/* menu na mobilu: o ~20 % užší a menší, vycentrované */
+@media (max-width: 820px) {
+  .menu-page .menu-grid, .menu-page .menu-head { width: 80%; max-width: 420px; margin-left: auto; margin-right: auto; }
+  .menu-tile { height: 62px; padding: 0 13px; gap: 11px; border-radius: 15px; }
+  .menu-ic { width: 37px; height: 37px; border-radius: 11px; }
+  .menu-ic svg { width: 21px; height: 21px; }
+  .menu-grid { gap: 8px; }
+  .menu-go svg { width: 18px; height: 18px; }
+}
+@media (max-width: 820px) {
+  .menu-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .menu-soon { height: 18px; padding: 0 6px; font-size: 10.5px; border-radius: 5px; }
+}
+@media (max-width: 820px) { .menu-grid { grid-template-columns: minmax(0, 1fr); } .menu-tile { min-width: 0; } }
+.soon-short { display: none; }
+@media (max-width: 820px) {
+  .soon-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .soon-short { display: inline; }
+}

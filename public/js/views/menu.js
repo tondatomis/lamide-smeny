@@ -32,7 +32,7 @@ export function renderMenu(view, state) {
           const inner = `
             <span class="menu-ic tone-${it.tone}">${icon(it.icon, 26)}</span>
             <span class="menu-txt"><span class="menu-title">${esc(it.title)}</span></span>
-            ${it.soon ? '<span class="tag menu-soon">Připravujeme</span>' : `<span class="menu-go">${icon('chevronRight', 20)}</span>`}`;
+            ${it.soon ? '<span class="tag menu-soon"><span class="soon-long">Připravujeme</span><span class="soon-short" aria-hidden="true">Brzy</span></span>' : `<span class="menu-go">${icon('chevronRight', 20)}</span>`}`;
           return it.href
             ? `<a class="menu-tile card" href="${it.href}" data-menu="${it.id}">${inner}</a>`
             : `<button type="button" class="menu-tile card is-soon" data-menu="${it.id}">${inner}</button>`;

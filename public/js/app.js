@@ -5,6 +5,7 @@ import { renderShifts } from './views/shifts.js';
 import { renderCouriers } from './views/couriers.js';
 import { renderSettings } from './views/settings.js';
 import { renderLogin } from './views/login.js';
+import { renderMenu } from './views/menu.js';
 
 export const state = {
   user: null,
@@ -15,7 +16,7 @@ export const state = {
 const app = document.getElementById('app');
 
 const ADMIN_NAV = [
-  { path: '/', label: 'Kalendář', icon: 'calendar' },
+  { path: '/kalendar', label: 'Kalendář', icon: 'calendar' },
   { path: '/smeny', label: 'Generování směn', short: 'Směny', icon: 'grid' },
   { path: '/kuryri', label: 'Kurýři', icon: 'users' },
   { path: '/nastaveni', label: 'Nastavení', icon: 'settings' },
@@ -54,15 +55,20 @@ export function navigate(path) {
   if (route() === path) render(); else location.hash = `#${path}`;
 }
 
+/** active = cesta aktivní položky; '/' = rozcestník (Menu) bez navigace sekce */
 function shell(active) {
   const u = state.user;
   const isAdmin = u.role === 'admin';
-  const nav = isAdmin ? ADMIN_NAV.map(n => `<a href="#${n.path}" class="nav-link ${active === n.path ? 'active' : ''}" ${active === n.path ? 'aria-current="page"' : ''}>${n.label}</a>`).join('') : '';
-  const tabs = isAdmin ? `<nav class="tabbar" aria-label="Hlavní navigace">${ADMIN_NAV.map(n => `<a href="#${n.path}" class="tab ${active === n.path ? 'active' : ''}" ${active === n.path ? 'aria-current="page"' : ''}>${icon(n.icon, 22)}<span>${n.short || n.label}</span></a>`).join('')}</nav>` : '';
+  const inMenu = active === '/';
+  const nav = isAdmin && !inMenu ? ADMIN_NAV.map(n => `<a href="#${n.path}" class="nav-link ${active === n.path ? 'active' : ''}" ${active === n.path ? 'aria-current="page"' : ''}>${n.label}</a>`).join('') : '';
+  const tabs = isAdmin && !inMenu ? `<nav class="tabbar" aria-label="Hlavní navigace">${ADMIN_NAV.map(n => `<a href="#${n.path}" class="tab ${active === n.path ? 'active' : ''}" ${active === n.path ? 'aria-current="page"' : ''}>${icon(n.icon, 22)}<span>${n.short || n.label}</span></a>`).join('')}</nav>` : '';
   app.innerHTML = `
     <header class="topbar">
       <div class="topbar-inner">
-        <a href="#/" class="brand" aria-label="LAMIDE Směny – domů">${logoMark(28)}<span><b>LAMIDE</b> Směny</span></a>
+        ${inMenu
+          ? `<a href="#/" class="brand" aria-label="LAMIDE – menu">${logoMark(28)}<span><b>LAMIDE</b></span></a>`
+          : `<a href="#/" class="menu-btn" aria-label="Zpět do menu" title="Zpět do menu">${icon('menu', 18)}<span>Menu</span></a>
+             <a href="#/kalendar" class="brand section-brand" aria-label="Plánování směn – kalendář">${logoMark(28)}<span><b>LAMIDE</b> Směny</span></a>`}
         <nav class="nav" aria-label="Hlavní navigace">${nav}</nav>
         <div class="topbar-right">
           <span class="who">${icon(isAdmin ? 'lock' : 'user', 16)}<span>${esc(u.name)}</span></span>
@@ -71,7 +77,7 @@ function shell(active) {
         </div>
       </div>
     </header>
-    <main id="view" class="view ${isAdmin ? 'has-tabbar' : ''}" tabindex="-1"></main>
+    <main id="view" class="view ${tabs ? 'has-tabbar' : ''}" tabindex="-1"></main>
     ${tabs}`;
   document.querySelectorAll('[data-theme-toggle]').forEach(updateThemeBtn);
   document.getElementById('logout').addEventListener('click', async () => {
@@ -93,11 +99,14 @@ export async function render() {
     return;
   }
   let r = route();
-  if (state.user.role !== 'admin') r = '/';
-  const view = shell(ADMIN_NAV.some(n => n.path === r) ? r : '/');
+  const isAdmin = state.user.role === 'admin';
+  // povolené cesty: '/' = Menu, sekce Plánování směn (kurýr jen kalendář); cokoli jiného → Menu
+  if (!(r === '/' || r === '/kalendar' || (isAdmin && ADMIN_NAV.some(n => n.path === r)))) r = '/';
+  const view = shell(r);
   view.innerHTML = '<div class="page-loading"><div class="spinner"></div></div>';
   try {
-    if (r === '/smeny' && state.user.role === 'admin') await renderShifts(view, state);
+    if (r === '/') renderMenu(view, state);
+    else if (r === '/smeny' && state.user.role === 'admin') await renderShifts(view, state);
     else if (r === '/kuryri' && state.user.role === 'admin') await renderCouriers(view, state);
     else if (r === '/nastaveni' && state.user.role === 'admin') await renderSettings(view, state);
     else await renderCalendar(view, state);

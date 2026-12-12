@@ -8,8 +8,8 @@ export function renderLogin(root, onLogin) {
       <div class="login-top"><button class="icon-btn" data-theme-toggle></button></div>
       <div class="login-card card">
         <div class="login-logo">${logoMark(56)}</div>
-        <h1>LAMIDE Směny</h1>
-        <p class="muted center">Plánování směn kurýrů</p>
+        <h1>LAMIDE</h1>
+        <p class="muted center">Portál pro kurýry</p>
         <div class="segmented login-seg" role="tablist" aria-label="Typ přihlášení">
           <button role="tab" data-mode="courier">Kurýr</button>
           <button role="tab" data-mode="admin">Administrátor</button>

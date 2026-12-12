@@ -269,7 +269,7 @@ export async function renderCalendar(view, state) {
     else if (chartSort === 'dg') rows.sort((a, b) => b.downgrades - a.downgrades || a.fair - b.fair || byName(a, b));
     else rows.sort(byName);
     if (!rows.length) return `<section class="card chart-card"><h2>Přidělení po kurýrech</h2><p class="muted">Žádné preference.</p></section>`;
-    const max = Math.max(1, ...rows.map(r => Math.max(r.selected, r.assigned, r.desired)));
+    const max = Math.max(1, ...rows.map(r => Math.max(r.selected, r.assigned)));
     const ticks = niceTicks(max);
     const w = (v) => `${(v / ticks[ticks.length - 1] * 100).toFixed(2)}%`;
     const sorts = [['fair', 'Férovost'], ['dg', 'Downgrady'], ['name', 'Jméno']];
@@ -281,7 +281,6 @@ export async function renderCalendar(view, state) {
             <div class="chart-legend" aria-hidden="true">
               <span><i class="sw sw-sel"></i>navolené</span>
               <span><i class="sw sw-asg"></i>přidělené</span>
-              <span><i class="sw sw-des"></i>kýžené</span>
             </div>
             <div class="segmented sm" role="group" aria-label="Řazení grafu">
               ${sorts.map(([k, l]) => `<button data-sort="${k}" class="${chartSort === k ? 'active' : ''}" aria-pressed="${chartSort === k}">${l}</button>`).join('')}
@@ -303,11 +302,10 @@ export async function renderCalendar(view, state) {
               ${ticks.map(t => `<i class="grid-line" style="left:${w(t)}"></i>`).join('')}
               <div class="bar-track" style="width:${w(r.selected)}"></div>
               <div class="bar-fill" style="width:${w(r.assigned)}"></div>
-              <i class="bar-tick" style="left:${w(r.desired)}" title="Kýžené ${r.desired}"></i>
             </div>
-            <div class="chart-val" role="cell"><b>${r.assigned}</b> / ${r.selected}<span> · chce ${r.desired}</span></div>
+            <div class="chart-val" role="cell"><b>${r.assigned}</b> / ${r.selected}</div>
             <div class="chart-dg" role="cell"><span class="dg ${r.downgrades ? 'has' : ''}" title="Počet downgradů">${r.downgrades ? `${icon('arrowDown', 13)}${r.downgrades}` : '–'}</span></div>
-            <div class="chart-fair ${r.target && r.fair < 1 ? 'low' : ''}" role="cell" title="Přiděleno / min(navolené, kýžené)">${r.target ? Math.round(r.fair * 100) + ' %' : '–'}</div>
+            <div class="chart-fair ${r.target && r.fair < 1 ? 'low' : ''}" role="cell" title="Přiděleno / navolené">${r.target ? Math.round(r.fair * 100) + ' %' : '–'}</div>
           </div>`).join('')}
         </div>
       </section>`;
@@ -572,7 +570,7 @@ export async function renderCalendar(view, state) {
     const perC = new Map((data.stats?.perCourier || []).map(p => [p.courierId, p]));
     const reasonTag = (u) => {
       const pc = perC.get(u.id);
-      if (pc && pc.target > 0 && pc.assigned >= pc.target) return `<span class="reason" title="Kurýr má tolik směn, kolik chtěl">Dosažen kýžený počet ${pc.assigned}/${pc.target}</span>`;
+      if (pc && pc.target > 0 && pc.assigned >= pc.target) return `<span class="reason" title="Kurýr dostal tolik směn, kolik navolil">Má všechny navolené směny ${pc.assigned}/${pc.target}</span>`;
       const free = Object.keys(caps).map(Number).filter(tid => { const t = tmap.get(tid); return t && u.pref && t.k <= u.pref.k && (a[tid] || []).length < caps[tid]; });
       if (!free.length) return `<span class="reason" title="Směny stejného nebo nižšího K jsou plně obsazené">Plno ve směnách stejného nebo nižšího K</span>`;
       return `<span class="reason warn">Volné místo: ${esc(free.map(t => tmap.get(t).label).join(', '))}</span>`;
